@@ -88,6 +88,15 @@ A Jellyfin client for phone, tablet, Android TV and desktop — Kotlin Multiplat
   </tr>
 </table>
 
+### Jellyfin plugin
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/plugin/01-layout.jpg" alt="Plugin row layout"><br><sub>Row layout (Home / Movies / Series)</sub></td>
+    <td width="50%"><img src="docs/screenshots/plugin/02-api-keys.jpg" alt="Plugin API keys"><br><sub>Server-side API keys and Top 10 refresh</sub></td>
+  </tr>
+</table>
+
 <sub>Posters, artwork and titles shown come from the author's own Jellyfin library and belong to their respective rights holders; they are not part of this project.</sub>
 
 ## Requirements
