@@ -122,6 +122,20 @@ Tool versions: Gradle 8.13 (wrapper), Kotlin 2.1.0, Compose Multiplatform 1.7.3,
 
 No secrets are needed to build the apps — the TMDB/TVDB keys for Top 10 and collections are kept by the plugin on the server.
 
+## Accounts and profiles
+
+- FinStream does **not** create accounts. Users are managed on the Jellyfin server (Dashboard → Users); the app only signs in to existing accounts.
+- **Add account** lists the server's users automatically (`/Users/Public`; when the active profile is a Jellyfin administrator, also all active users, including hidden ones). Pick an avatar and enter the password.
+- A manual username + password form appears only when the server exposes no users to pick from (e.g. all users are hidden from the login screen) or all of them are already added.
+- Up to **5** saved accounts per server; switching between them works like profiles (Who's Watching, My List).
+
+## Cast to TV
+
+- Cast in FinStream is **not** Google Cast / Chromecast or DLNA. It works **only between FinStream apps**: from the phone/tablet or desktop app to **FinStream on Android TV**.
+- Control goes through your Jellyfin server (remote-control sessions), so both devices must be connected to the same server.
+- The TV must have the same Jellyfin account saved and the app running (Who's Watching is enough). Casting switches the TV to that profile and starts playback.
+- Other Jellyfin clients, Chromecasts and smart TVs without FinStream do not appear on the device list.
+
 ## Running (development)
 
 0. Install and configure the FinStream plugin on your Jellyfin server (see [Jellyfin plugin](#jellyfin-plugin-plugin)).
@@ -197,7 +211,7 @@ After a profile is selected, Home paints tier1 first; Movies / Series / My List 
 #### TV — selected features
 
 - **Who's Watching** — promo background from Latest of the first added account (storage order, not the admin); local cache first, then network (also works after sign-out / without an active session).
-- **Profiles** — up to 5 saved accounts; list with D-pad focus and editing.
+- **Profiles** — up to 5 saved accounts (see [Accounts and profiles](#accounts-and-profiles)); list with D-pad focus and editing.
 - **Tile previews** — LocalTrailer only (episode → series); without a trailer the poster stays. DirectPlay-first (HLS only for AV1/VP9/HEVC+MKV or after a decoder error). ~2 s hold on focus before the preview starts.
 - **Continue Watching** — movies and episodes with mid-progress (including rewatches after an earlier "Watched"); the row refreshes after leaving the player (Resume cache invalidated). The preview starts on real focus (no flicker on Left/Right).
 - **Deep links** — `finstream://play/{id}` and `finstream://detail/{id}` (Watch Next / Preview Channel); parser shared with the phone.
@@ -222,7 +236,7 @@ After a profile is selected, Home paints tier1 first; Movies / Series / My List 
 - **Home / banner** — tapping the banner background opens the movie/series; Play and My List unchanged. The banner is visible on launch (the list scrolls back to it when it loads after the rows); on a tablet in landscape it is 1/6 taller.
 - **Continue Watching** — like TV: mid-progress including rewatches; browse reloads after leaving the player (no waiting for the cache TTL).
 - **Movie/series details** — content stays between the status bar and the navigation bar (nothing scrolls underneath them); Cast button on a translucent circle; trailer autoplays in the hero (stays in the header after rotating the phone too). Rate (thumb in a circle, no Share); season chips `S1`/`S2`… with wrapping (`FlowRow`); episode thumbnails and descriptions; episode download with a label like "Download S2E13"; season download follows the selected season; episodes — red progress bar like on TV (no ✓ icon).
-- **Cast to TV** — from details: list of FinStream Android TVs for the **same** Jellyfin user; the TV must have that profile saved and the app running (it may stay on profile selection). Play/Pause/Stop on the mini-remote; progress recorded on the initiator's account.
+- **Cast to TV** — from details: list of FinStream Android TVs for the **same** Jellyfin user; the TV must have that profile saved and the app running (it may stay on profile selection). Play/Pause/Stop on the mini-remote; progress recorded on the initiator's account (see [Cast to TV](#cast-to-tv)).
 - **Offline downloads** — files per server and userId; respects `EnableContentDownloading` from the Jellyfin policy; removing a profile clears its downloads.
 - **Player (phone)** — forced landscape; full immersive; resumes from Jellyfin progress; **Picture-in-Picture** on Home during playback (Back exits without PiP).
 - **Deep links** — `finstream://play/{id}` and `finstream://detail/{id}` (after sign-in).
@@ -245,7 +259,7 @@ Requires **VLC** (64-bit) to be installed — the player uses VLCJ 4.8.3 and doe
 - The MSI ends up in `desktop\app\build\compose\binaries\main\msi\FinStream-<version>.msi` — it is **not** copied to `dist\` automatically.
 - The MSI version lives in `desktop/app/msi-build-version.txt` (gitignored) and bumps itself on every `packageMsi` / `packageReleaseMsi`.
 - **Shell** — top nav like the FinStream web app (Home · Series · Movies · New & Hot · My List), Who's Watching, details modal, hover on tiles.
-- **Cast to TV** — from the details modal (the profile must be saved on FinStream Android TV); Play/Pause/Stop bar like on the phone.
+- **Cast to TV** — from the details modal (the profile must be saved on FinStream Android TV); Play/Pause/Stop bar like on the phone (see [Cast to TV](#cast-to-tv)).
 - The MSI creates Start menu and desktop shortcuts; default install location is `C:\Program Files\FinStream\`.
 
 ## Jellyfin plugin (`plugin/`)
