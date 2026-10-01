@@ -11,6 +11,85 @@ A Jellyfin client for phone, tablet, Android TV and desktop — Kotlin Multiplat
 | `:desktop:app` | Windows (MSI) | Compose Desktop — **early stage** (preview, incomplete) |
 | `plugin/` | Jellyfin server | Required C# plugin (row layout, Top 10, collections) |
 
+## Screenshots
+
+### Android TV
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/tv/02-profiles.jpg" alt="Who's watching"><br><sub>Who's watching</sub></td>
+    <td><img src="docs/screenshots/tv/03-login.jpg" alt="Sign in"><br><sub>Sign in</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tv/04-home.jpg" alt="Home"><br><sub>Home</sub></td>
+    <td><img src="docs/screenshots/tv/05-tv-shows.jpg" alt="TV Shows"><br><sub>TV Shows</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tv/06-movies.jpg" alt="Movies"><br><sub>Movies</sub></td>
+    <td><img src="docs/screenshots/tv/07-my-list.jpg" alt="My List"><br><sub>My List</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tv/08-search.jpg" alt="Search"><br><sub>Search</sub></td>
+    <td><img src="docs/screenshots/tv/09-movie-details.jpg" alt="Movie details"><br><sub>Movie details</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tv/10-series-details.jpg" alt="Series details"><br><sub>Series details</sub></td>
+    <td><img src="docs/screenshots/tv/11-player.jpg" alt="Player"><br><sub>Player</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tv/12-settings.jpg" alt="Settings"><br><sub>Settings</sub></td>
+    <td></td>
+  </tr>
+</table>
+
+### Phone
+
+<table>
+  <tr>
+    <td width="25%"><img src="docs/screenshots/phone/02-profiles.jpg" alt="Who's watching"><br><sub>Who's watching</sub></td>
+    <td width="25%"><img src="docs/screenshots/phone/03-home.jpg" alt="Home"><br><sub>Home</sub></td>
+    <td width="25%"><img src="docs/screenshots/phone/04-tv-shows.jpg" alt="TV Shows"><br><sub>TV Shows</sub></td>
+    <td width="25%"><img src="docs/screenshots/phone/05-movies.jpg" alt="Movies"><br><sub>Movies</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/phone/06-my-list.jpg" alt="My List"><br><sub>My List</sub></td>
+    <td><img src="docs/screenshots/phone/07-search.jpg" alt="Search"><br><sub>Search</sub></td>
+    <td><img src="docs/screenshots/phone/08-movie-details.jpg" alt="Movie details"><br><sub>Movie details</sub></td>
+    <td><img src="docs/screenshots/phone/09-series-details.jpg" alt="Series details"><br><sub>Series details</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/phone/11-settings.jpg" alt="Settings"><br><sub>Settings</sub></td>
+    <td colspan="3"><img src="docs/screenshots/phone/10-player.jpg" alt="Player"><br><sub>Player (landscape)</sub></td>
+  </tr>
+</table>
+
+### Tablet (landscape)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/tablet/02-profiles.jpg" alt="Who's watching"><br><sub>Who's watching</sub></td>
+    <td width="50%"><img src="docs/screenshots/tablet/03-home.jpg" alt="Home"><br><sub>Home</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tablet/04-tv-shows.jpg" alt="TV Shows"><br><sub>TV Shows</sub></td>
+    <td><img src="docs/screenshots/tablet/05-movies.jpg" alt="Movies"><br><sub>Movies</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tablet/06-my-list.jpg" alt="My List"><br><sub>My List</sub></td>
+    <td><img src="docs/screenshots/tablet/07-search.jpg" alt="Search"><br><sub>Search</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tablet/08-movie-details.jpg" alt="Movie details"><br><sub>Movie details</sub></td>
+    <td><img src="docs/screenshots/tablet/09-series-details.jpg" alt="Series details"><br><sub>Series details</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tablet/10-player.jpg" alt="Player"><br><sub>Player</sub></td>
+    <td><img src="docs/screenshots/tablet/11-settings.jpg" alt="Settings"><br><sub>Settings</sub></td>
+  </tr>
+</table>
+
+<sub>Posters, artwork and titles shown come from the author's own Jellyfin library and belong to their respective rights holders; they are not part of this project.</sub>
+
 ## Requirements
 
 - Android Studio **Narwhal 3 Feature Drop (2025.1.3)** or newer — the project uses AGP 8.13
