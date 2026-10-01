@@ -136,6 +136,30 @@ No secrets are needed to build the apps — the TMDB/TVDB keys for Top 10 and co
 - The TV must have the same Jellyfin account saved and the app running (Who's Watching is enough). Casting switches the TV to that profile and starts playback.
 - Other Jellyfin clients, Chromecasts and smart TVs without FinStream do not appear on the device list.
 
+## Trailers (tile previews)
+
+Tile previews, the Home banner and the details hero play **local trailers** from your Jellyfin library only (no YouTube). Without a trailer file the poster/backdrop stays.
+
+- Name the trailer file with the **`-trailer`** suffix, preferably as **MP4** (H.264 + AAC plays directly, without transcoding).
+- Put it in the **main folder** of the movie or series (for series: the series folder, not a season folder; episodes use the series trailer).
+- **Every movie must be in its own folder** — Jellyfin only attaches a `-trailer` file to the movie in the same folder.
+- After adding trailers, run **Scan Library** in Jellyfin.
+
+```text
+Movies/
+  Inception (2010)/
+    Inception (2010).mkv
+    Inception (2010)-trailer.mp4
+  Dune (2021)/
+    Dune (2021).mkv
+    Dune (2021)-trailer.mp4
+Shows/
+  Breaking Bad (2008)/
+    Breaking Bad-trailer.mp4
+    Season 01/
+      Breaking Bad S01E01.mkv
+```
+
 ## Running (development)
 
 0. Install and configure the FinStream plugin on your Jellyfin server (see [Jellyfin plugin](#jellyfin-plugin-plugin)).
@@ -212,7 +236,7 @@ After a profile is selected, Home paints tier1 first; Movies / Series / My List 
 
 - **Who's Watching** — promo background from Latest of the first added account (storage order, not the admin); local cache first, then network (also works after sign-out / without an active session).
 - **Profiles** — up to 5 saved accounts (see [Accounts and profiles](#accounts-and-profiles)); list with D-pad focus and editing.
-- **Tile previews** — LocalTrailer only (episode → series); without a trailer the poster stays. DirectPlay-first (HLS only for AV1/VP9/HEVC+MKV or after a decoder error). ~2 s hold on focus before the preview starts.
+- **Tile previews** — LocalTrailer only (episode → series; see [Trailers](#trailers-tile-previews)); without a trailer the poster stays. DirectPlay-first (HLS only for AV1/VP9/HEVC+MKV or after a decoder error). ~2 s hold on focus before the preview starts.
 - **Continue Watching** — movies and episodes with mid-progress (including rewatches after an earlier "Watched"); the row refreshes after leaving the player (Resume cache invalidated). The preview starts on real focus (no flicker on Left/Right).
 - **Deep links** — `finstream://play/{id}` and `finstream://detail/{id}` (Watch Next / Preview Channel); parser shared with the phone.
 - **Watch Next / Preview Channel** — posters downloaded with the auth header, JPEG cached locally (`content://` FileProvider), `grantUriPermission` for TV launchers; image validated before publishing (no grey tiles from webp-as-jpg).
