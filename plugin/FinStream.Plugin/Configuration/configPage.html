@@ -1,0 +1,1249 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>FinStream</title>
+</head>
+<body>
+<div id="FinStreamConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select">
+    <div data-role="content">
+        <div class="content-primary">
+            <form id="FinStreamConfigForm">
+                <div class="sectionTitleContainer flex align-items-center" style="flex-wrap:wrap;gap:0.75em;justify-content:space-between;">
+                    <h2 class="sectionTitle" style="margin:0;">FinStream</h2>
+                    <div class="selectContainer" style="margin:0;min-width:10em;">
+                        <label class="selectLabel" for="FinStreamUiLang" data-i18n="langLabel">Language</label>
+                        <select is="emby-select" class="emby-select-withcolor" id="FinStreamUiLang">
+                            <option value="en">English</option>
+                            <option value="pl">Polski</option>
+                        </select>
+                    </div>
+                </div>
+                <style>
+                    .finstream-slot-row.finstream-dragging { opacity: 0.45; }
+                    .finstream-slot-row.finstream-drag-over {
+                        outline: 1px dashed rgba(255, 255, 255, 0.45);
+                        outline-offset: 2px;
+                    }
+                    .finstream-drag-handle:active { cursor: grabbing; }
+                </style>
+                <p class="fieldDescription" data-i18n="intro">
+                    Admin layout for FinStream clients, plus server-side TMDB / TVDB keys.
+                    Clients read layout via BrowseConfig; they never receive the API keys.
+                    Drag slots by the ⋮⋮ handle to change order.
+                </p>
+
+                <div class="localnav" style="display:flex;flex-wrap:wrap;gap:0.5em;margin:1em 0 1.25em;">
+                    <button is="emby-button" type="button" class="raised finstream-tab" data-tab="home">
+                        <span data-i18n="tabHome">Home</span>
+                    </button>
+                    <button is="emby-button" type="button" class="raised finstream-tab" data-tab="movies">
+                        <span data-i18n="tabMovies">Movies</span>
+                    </button>
+                    <button is="emby-button" type="button" class="raised finstream-tab" data-tab="series">
+                        <span data-i18n="tabSeries">Series</span>
+                    </button>
+                    <button is="emby-button" type="button" class="raised finstream-tab" data-tab="genres">
+                        <span data-i18n="tabGenres">Genres</span>
+                    </button>
+                    <button is="emby-button" type="button" class="raised finstream-tab" data-tab="api">
+                        <span data-i18n="tabApi">API</span>
+                    </button>
+                </div>
+
+                <div class="finstream-panel" data-panel="home">
+                    <h3 class="sectionTitle" data-i18n="homeRows">Home rows</h3>
+                    <div id="homeSlotsEditor" class="finstream-slots"></div>
+                    <button is="emby-button" type="button" class="raised block" id="addHomeSlot">
+                        <span data-i18n="addHomeSlot">Add Home slot</span>
+                    </button>
+                </div>
+
+                <div class="finstream-panel" data-panel="movies" style="display:none;">
+                    <h3 class="sectionTitle" data-i18n="moviesRows">Movies rows</h3>
+                    <div id="moviesSlotsEditor" class="finstream-slots"></div>
+                    <button is="emby-button" type="button" class="raised block" id="addMoviesSlot">
+                        <span data-i18n="addMoviesSlot">Add Movies slot</span>
+                    </button>
+                </div>
+
+                <div class="finstream-panel" data-panel="series" style="display:none;">
+                    <h3 class="sectionTitle" data-i18n="seriesRows">Series rows</h3>
+                    <div id="seriesSlotsEditor" class="finstream-slots"></div>
+                    <button is="emby-button" type="button" class="raised block" id="addSeriesSlot">
+                        <span data-i18n="addSeriesSlot">Add Series slot</span>
+                    </button>
+                </div>
+
+                <div class="finstream-panel" data-panel="genres" style="display:none;">
+                    <h3 class="sectionTitle" data-i18n="genreMergesTitle">Genre merges</h3>
+                    <p class="fieldDescription" data-i18n="genreMergesHelp">
+                        Genres with the same meaning in different languages or spellings are merged automatically.
+                        Genres listed here were not recognised — pick a genre to merge each one into, or keep it separate.
+                    </p>
+                    <div id="genreMergesEditor"></div>
+                </div>
+
+                <div class="finstream-panel" data-panel="api" style="display:none;">
+                    <h3 class="sectionTitle" data-i18n="apiKeys">API keys</h3>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="TmdbApiKey" data-i18n="tmdbKeyLabel">TMDB API key</label>
+                        <input is="emby-input" type="password" id="TmdbApiKey" autocomplete="off" />
+                        <div class="fieldDescription" data-i18n="tmdbKeyHelp">
+                            Server-only key for Top 10, similar, and movie collections. FinStream apps never receive this key.
+                            Get a key at themoviedb.org → Settings → API.
+                        </div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="TvdbApiKey" data-i18n="tvdbKeyLabel">TheTVDB API key</label>
+                        <input is="emby-input" type="password" id="TvdbApiKey" autocomplete="off" />
+                        <div class="fieldDescription" data-i18n="tvdbKeyHelp">
+                            Server-only v4 project key for official series universes (Game of Thrones, Vampire Diaries, etc.).
+                        </div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="TvdbPin" data-i18n="tvdbPinLabel">TheTVDB PIN</label>
+                        <input is="emby-input" type="password" id="TvdbPin" autocomplete="off" />
+                        <div class="fieldDescription" data-i18n="tvdbPinHelp">
+                            Subscriber PIN from thetvdb.com (required for user-supported API keys).
+                            Leave empty if your project key does not need a PIN.
+                        </div>
+                    </div>
+                    <p class="fieldDescription" data-i18n-html="apiRefreshHelp">
+                        After saving the key, click <strong>Refresh Top 10 and Collections Now</strong> below
+                        (first collection scan can take several minutes).
+                        Jellyfin also runs <strong>Refresh FinStream Top 10</strong> on startup and daily at 03:00
+                        (Dashboard → Scheduled Tasks).
+                    </p>
+                    <button is="emby-button" type="button" class="raised block" id="refreshTop10Btn">
+                        <span data-i18n="refreshTop10">Refresh Top 10 and Collections Now</span>
+                    </button>
+                    <p class="fieldDescription" id="refreshTop10Status" style="margin-top:0.5em;"></p>
+                </div>
+
+                <br />
+                <button is="emby-button" type="submit" class="raised button-submit block">
+                    <span data-i18n="save">Save</span>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        var FinStreamConfig = {
+            pluginUniqueId: 'a7c3e8f1-4b2d-4e9a-9c1f-8d6e5a4b3c2d',
+            maxSlots: 30,
+            activeTab: 'home',
+            langStorageKey: 'finstream-plugin-ui-lang',
+            lang: 'en',
+            lastTop10Status: null,
+            boxSets: [],
+            genres: [],
+            genreMerges: [],
+            kinds: [
+                'None',
+                'ContinueWatching',
+                'MyList',
+                'BecauseYouWatched',
+                'Popular',
+                'Top10',
+                'TopRated',
+                'Uhd',
+                'New',
+                'NewMovies',
+                'NewSeries',
+                'RecentlyAdded',
+                'Country',
+                'Documentaries',
+                'GenreAuto',
+                'Genre',
+                'Collection'
+            ],
+            countries: [
+                { id: 'poland', en: 'Polish', pl: 'Polskie' },
+                { id: 'united_states', en: 'American', pl: 'Amerykańskie' },
+                { id: 'united_kingdom', en: 'British', pl: 'Brytyjskie' },
+                { id: 'france', en: 'French', pl: 'Francuskie' },
+                { id: 'germany', en: 'German', pl: 'Niemieckie' },
+                { id: 'italy', en: 'Italian', pl: 'Włoskie' },
+                { id: 'spain', en: 'Spanish', pl: 'Hiszpańskie' },
+                { id: 'canada', en: 'Canadian', pl: 'Kanadyjskie' },
+                { id: 'australia', en: 'Australian', pl: 'Australijskie' },
+                { id: 'japan', en: 'Japanese', pl: 'Japońskie' },
+                { id: 'south_korea', en: 'Korean', pl: 'Koreańskie' },
+                { id: 'india', en: 'Indian', pl: 'Indyjskie' },
+                { id: 'china', en: 'Chinese', pl: 'Chińskie' },
+                { id: 'sweden', en: 'Swedish', pl: 'Szwedzkie' },
+                { id: 'norway', en: 'Norwegian', pl: 'Norweskie' },
+                { id: 'denmark', en: 'Danish', pl: 'Duńskie' },
+                { id: 'netherlands', en: 'Dutch', pl: 'Holenderskie' },
+                { id: 'belgium', en: 'Belgian', pl: 'Belgijskie' },
+                { id: 'ireland', en: 'Irish', pl: 'Irlandzkie' },
+                { id: 'mexico', en: 'Mexican', pl: 'Meksykańskie' },
+                { id: 'brazil', en: 'Brazilian', pl: 'Brazylijskie' },
+                { id: 'argentina', en: 'Argentine', pl: 'Argentyńskie' },
+                { id: 'russia', en: 'Russian', pl: 'Rosyjskie' },
+                { id: 'turkey', en: 'Turkish', pl: 'Tureckie' },
+                { id: 'czech_republic', en: 'Czech', pl: 'Czeskie' }
+            ],
+            kindLabels: {},
+            defaultHome: [
+                { kind: 'ContinueWatching' }, { kind: 'None' }, { kind: 'BecauseYouWatched' },
+                { kind: 'Top10' }, { kind: 'TopRated' }, { kind: 'Uhd' }, { kind: 'New' },
+                { kind: 'Country', countryName: 'poland' }, { kind: 'Documentaries' }, { kind: 'GenreAuto' }
+            ],
+            defaultMovies: [
+                { kind: 'ContinueWatching' }, { kind: 'Top10' }, { kind: 'NewMovies' },
+                { kind: 'RecentlyAdded' }, { kind: 'Country', countryName: 'poland' },
+                { kind: 'Documentaries' }, { kind: 'GenreAuto' }
+            ],
+            defaultSeries: [
+                { kind: 'ContinueWatching' }, { kind: 'Top10' }, { kind: 'NewSeries' },
+                { kind: 'RecentlyAdded' }, { kind: 'Country', countryName: 'poland' },
+                { kind: 'Documentaries' }, { kind: 'GenreAuto' }
+            ],
+            i18n: {
+                en: {
+                    langLabel: 'Language',
+                    intro: 'Admin layout for FinStream clients, plus server-side TMDB / TVDB keys. Clients read layout via BrowseConfig; they never receive the API keys. Drag slots by the ⋮⋮ handle to change order.',
+                    tabHome: 'Home',
+                    tabMovies: 'Movies',
+                    tabSeries: 'Series',
+                    tabApi: 'API',
+                    homeRows: 'Home rows',
+                    moviesRows: 'Movies rows',
+                    seriesRows: 'Series rows',
+                    addHomeSlot: 'Add Home slot',
+                    addMoviesSlot: 'Add Movies slot',
+                    addSeriesSlot: 'Add Series slot',
+                    apiKeys: 'API keys',
+                    tmdbKeyLabel: 'TMDB API key',
+                    tmdbKeyHelp: 'Server-only key for Top 10, similar, and movie collections. FinStream apps never receive this key. Get a key at themoviedb.org → Settings → API.',
+                    tvdbKeyLabel: 'TheTVDB API key',
+                    tvdbKeyHelp: 'Server-only v4 project key for official series universes (Game of Thrones, Vampire Diaries, etc.).',
+                    tvdbPinLabel: 'TheTVDB PIN',
+                    tvdbPinHelp: 'Subscriber PIN from thetvdb.com (required for user-supported API keys). Leave empty if your project key does not need a PIN.',
+                    apiRefreshHelp: 'After saving the key, click <strong>Refresh Top 10 and Collections Now</strong> below (first collection scan can take several minutes). Jellyfin also runs <strong>Refresh FinStream Top 10</strong> on startup and daily at 03:00 (Dashboard → Scheduled Tasks).',
+                    refreshTop10: 'Refresh Top 10 and Collections Now',
+                    save: 'Save',
+                    dragReorder: 'Drag to reorder',
+                    slotName: 'Name',
+                    slotType: 'Slot type',
+                    genreName: 'Genre',
+                    genrePick: 'Select a genre…',
+                    genreEmpty: 'No genres in library',
+                    genreMissing: '(missing)',
+                    genreCountTip: 'Movies: {movies}, series: {series}. Library names: {names}',
+                    tabGenres: 'Genres',
+                    genreMergesTitle: 'Genre merges',
+                    genreMergesHelp: 'Genres with the same meaning in different languages or spellings are merged automatically. Genres listed here were not recognised — pick a genre to merge each one into, or keep it separate.',
+                    genreMergesEmpty: 'All library genres were recognised. Nothing to merge.',
+                    genreMergeInto: 'Merge into',
+                    genreMergeKeep: '(keep separate)',
+                    genreMergeTitles: 'Titles: {count}',
+                    countryName: 'Country',
+                    collectionName: 'Collection',
+                    collectionPick: 'Select a collection…',
+                    collectionEmpty: 'No collections in library',
+                    collectionMissing: '(missing)',
+                    remove: 'Remove',
+                    statusUnavailable: 'Top 10 service unavailable. Plugin loaded, but TMDB services are not ready.',
+                    statusKeysEmpty: 'TMDB and TVDB keys are empty. Save the keys, then run Refresh Top 10 and Collections Now.',
+                    statusCache: 'Cache: home={home}, movies={movies}, series={series}, collections={collections}, seriesCollections={seriesCollections}{tmdbNote}{tvdbNote}. Last refresh (home): {homeUpdated}.',
+                    statusTmdbEmpty: ' (TMDB key empty)',
+                    statusTvdbEmpty: ' (TVDB key empty)',
+                    statusNever: 'never',
+                    statusLoadFailed: 'Could not load Top 10 status. Check Jellyfin logs for FinStream.',
+                    statusRefreshing: 'Refreshing Top 10 and collections (may take several minutes)…',
+                    statusRefreshFailed: 'Refresh failed. Save the TMDB key first, then try again. Check Jellyfin logs for FinStream.',
+                    'kind.None': 'None (empty slot)',
+                    'kind.ContinueWatching': 'Continue Watching',
+                    'kind.MyList': 'My List',
+                    'kind.BecauseYouWatched': 'Because You Watched',
+                    'kind.Popular': 'Popular',
+                    'kind.Top10': 'Top 10',
+                    'kind.TopRated': 'Top Rated',
+                    'kind.Uhd': '4K / UHD',
+                    'kind.New': 'New',
+                    'kind.NewMovies': 'New Movies',
+                    'kind.NewSeries': 'New Series',
+                    'kind.RecentlyAdded': 'Recently Added',
+                    'kind.Polish': 'Polish',
+                    'kind.Country': 'Production country',
+                    'kind.Documentaries': 'Documentaries',
+                    'kind.GenreAuto': 'Genre (automatic, one row)',
+                    'kind.Genre': 'Genre',
+                    'kind.Collection': 'Collection'
+                },
+                pl: {
+                    langLabel: 'Język',
+                    intro: 'Układ rzędów dla klientów FinStream oraz klucze TMDB / TVDB po stronie serwera. Klienci odczytują layout przez BrowseConfig; nigdy nie dostają kluczy API. Przeciągnij rzędy uchwytem ⋮⋮, aby zmienić kolejność.',
+                    tabHome: 'Home',
+                    tabMovies: 'Filmy',
+                    tabSeries: 'Seriale',
+                    tabApi: 'API',
+                    homeRows: 'Rzędy Home',
+                    moviesRows: 'Rzędy Filmy',
+                    seriesRows: 'Rzędy Seriale',
+                    addHomeSlot: 'Dodaj slot Home',
+                    addMoviesSlot: 'Dodaj slot Filmy',
+                    addSeriesSlot: 'Dodaj slot Seriale',
+                    apiKeys: 'Klucze API',
+                    tmdbKeyLabel: 'Klucz API TMDB',
+                    tmdbKeyHelp: 'Klucz tylko na serwerze — Top 10, podobne i kolekcje filmów. Aplikacje FinStream nigdy go nie otrzymują. Klucz: themoviedb.org → Settings → API.',
+                    tvdbKeyLabel: 'Klucz API TheTVDB',
+                    tvdbKeyHelp: 'Klucz projektu v4 tylko na serwerze — oficjalne uniwersa seriali (Gra o tron, Pamiętniki wampirów itd.).',
+                    tvdbPinLabel: 'PIN TheTVDB',
+                    tvdbPinHelp: 'PIN subskrybenta z thetvdb.com (wymagany dla kluczy użytkownika). Zostaw puste, jeśli klucz projektu nie wymaga PIN-u.',
+                    apiRefreshHelp: 'Po zapisaniu klucza kliknij poniżej <strong>Odśwież Top 10 i kolekcje teraz</strong> (pierwsze skanowanie kolekcji może potrwać kilka minut). Jellyfin uruchamia też <strong>Refresh FinStream Top 10</strong> przy starcie i codziennie o 03:00 (Dashboard → Scheduled Tasks).',
+                    refreshTop10: 'Odśwież Top 10 i kolekcje teraz',
+                    save: 'Zapisz',
+                    dragReorder: 'Przeciągnij, aby zmienić kolejność',
+                    slotName: 'Nazwa',
+                    slotType: 'Typ slotu',
+                    genreName: 'Gatunek',
+                    genrePick: 'Wybierz gatunek…',
+                    genreEmpty: 'Brak gatunków w bibliotece',
+                    genreMissing: '(brak w bibliotece)',
+                    genreCountTip: 'Filmy: {movies}, seriale: {series}. Nazwy w bibliotece: {names}',
+                    tabGenres: 'Gatunki',
+                    genreMergesTitle: 'Łączenie gatunków',
+                    genreMergesHelp: 'Gatunki o tym samym znaczeniu w różnych językach lub pisowni są łączone automatycznie. Tu są gatunki, których nie rozpoznano — wybierz, z którym gatunkiem połączyć każdy z nich, albo zostaw osobno.',
+                    genreMergesEmpty: 'Wszystkie gatunki z biblioteki zostały rozpoznane. Nie ma nic do połączenia.',
+                    genreMergeInto: 'Połącz z',
+                    genreMergeKeep: '(zostaw osobno)',
+                    genreMergeTitles: 'Tytuły: {count}',
+                    countryName: 'Kraj',
+                    collectionName: 'Kolekcja',
+                    collectionPick: 'Wybierz kolekcję…',
+                    collectionEmpty: 'Brak kolekcji w bibliotece',
+                    collectionMissing: '(brak w bibliotece)',
+                    remove: 'Usuń',
+                    statusUnavailable: 'Usługa Top 10 niedostępna. Wtyczka załadowana, ale usługi TMDB nie są gotowe.',
+                    statusKeysEmpty: 'Klucze TMDB i TVDB są puste. Zapisz klucze, potem uruchom Odśwież Top 10 i kolekcje teraz.',
+                    statusCache: 'Cache: home={home}, movies={movies}, series={series}, collections={collections}, seriesCollections={seriesCollections}{tmdbNote}{tvdbNote}. Ostatnie odświeżenie (home): {homeUpdated}.',
+                    statusTmdbEmpty: ' (brak klucza TMDB)',
+                    statusTvdbEmpty: ' (brak klucza TVDB)',
+                    statusNever: 'nigdy',
+                    statusLoadFailed: 'Nie udało się wczytać statusu Top 10. Sprawdź logi Jellyfin dla FinStream.',
+                    statusRefreshing: 'Odświeżanie Top 10 i kolekcji (może potrwać kilka minut)…',
+                    statusRefreshFailed: 'Odświeżanie nie powiodło się. Najpierw zapisz klucz TMDB, potem spróbuj ponownie. Sprawdź logi Jellyfin dla FinStream.',
+                    'kind.None': 'Brak (pusty slot)',
+                    'kind.ContinueWatching': 'Kontynuuj oglądanie',
+                    'kind.MyList': 'Moja lista',
+                    'kind.BecauseYouWatched': 'Bo oglądałeś',
+                    'kind.Popular': 'Popularne',
+                    'kind.Top10': 'Top 10',
+                    'kind.TopRated': 'Najwyżej oceniane',
+                    'kind.Uhd': '4K / UHD',
+                    'kind.New': 'Nowe',
+                    'kind.NewMovies': 'Nowe filmy',
+                    'kind.NewSeries': 'Nowe seriale',
+                    'kind.RecentlyAdded': 'Ostatnio dodane',
+                    'kind.Polish': 'Polskie',
+                    'kind.Country': 'Kraj produkcji',
+                    'kind.Documentaries': 'Dokumentalne',
+                    'kind.GenreAuto': 'Gatunek (automatyczny, jeden rząd)',
+                    'kind.Genre': 'Gatunek',
+                    'kind.Collection': 'Kolekcja'
+                }
+            }
+        };
+
+        function t(key) {
+            var pack = FinStreamConfig.i18n[FinStreamConfig.lang] || FinStreamConfig.i18n.en;
+            if (pack[key] != null) {
+                return pack[key];
+            }
+            var en = FinStreamConfig.i18n.en;
+            return en[key] != null ? en[key] : key;
+        }
+
+        function readStoredLang() {
+            try {
+                var stored = localStorage.getItem(FinStreamConfig.langStorageKey);
+                if (stored === 'pl' || stored === 'en') {
+                    return stored;
+                }
+            } catch (e) { /* ignore */ }
+            return 'en';
+        }
+
+        function writeStoredLang(lang) {
+            try {
+                localStorage.setItem(FinStreamConfig.langStorageKey, lang);
+            } catch (e) { /* ignore */ }
+        }
+
+        function rebuildKindLabels() {
+            var labels = {};
+            FinStreamConfig.kinds.forEach(function (kind) {
+                labels[kind] = t('kind.' + kind);
+            });
+            FinStreamConfig.kindLabels = labels;
+        }
+
+        function applyStaticI18n() {
+            document.querySelectorAll('[data-i18n]').forEach(function (el) {
+                el.textContent = t(el.getAttribute('data-i18n'));
+            });
+            document.querySelectorAll('[data-i18n-html]').forEach(function (el) {
+                el.innerHTML = t(el.getAttribute('data-i18n-html'));
+            });
+        }
+
+        function applyI18n(opts) {
+            opts = opts || {};
+            rebuildKindLabels();
+            applyStaticI18n();
+            var langSelect = document.querySelector('#FinStreamUiLang');
+            if (langSelect) {
+                langSelect.value = FinStreamConfig.lang;
+            }
+            if (opts.slots) {
+                renderSlots('homeSlotsEditor', opts.slots.home);
+                renderSlots('moviesSlotsEditor', opts.slots.movies);
+                renderSlots('seriesSlotsEditor', opts.slots.series);
+            }
+            if (opts.refreshStatus || FinStreamConfig.lastTop10Status !== null) {
+                renderTop10Status(FinStreamConfig.lastTop10Status);
+            }
+        }
+
+        function snapshotSlots() {
+            return {
+                home: readSlots('homeSlotsEditor'),
+                movies: readSlots('moviesSlotsEditor'),
+                series: readSlots('seriesSlotsEditor')
+            };
+        }
+
+        function setLanguage(lang, opts) {
+            opts = opts || {};
+            var slots = opts.rerenderSlots === false ? null : snapshotSlots();
+            var merges = readGenreMerges();
+            FinStreamConfig.lang = lang === 'pl' ? 'pl' : 'en';
+            writeStoredLang(FinStreamConfig.lang);
+            applyI18n({
+                slots: slots,
+                refreshStatus: opts.refreshStatus !== false
+            });
+            loadGenres().then(function () {
+                if (slots) {
+                    renderSlots('homeSlotsEditor', slots.home);
+                    renderSlots('moviesSlotsEditor', slots.movies);
+                    renderSlots('seriesSlotsEditor', slots.series);
+                }
+                renderGenreMerges(merges);
+            });
+        }
+
+        function emptySlot() {
+            return { kind: 'None', genreName: null, genreKey: null, countryName: null, collectionName: null, customDisplayName: null };
+        }
+
+        function countryLabel(id) {
+            var entry = (FinStreamConfig.countries || []).find(function (c) { return c.id === id; });
+            if (!entry) {
+                return id || '';
+            }
+            return FinStreamConfig.lang === 'pl' ? entry.pl : entry.en;
+        }
+
+        function countryOptionsHtml(selected) {
+            var selectedId = selected || 'poland';
+            return (FinStreamConfig.countries || []).map(function (c) {
+                var sel = c.id === selectedId ? ' selected' : '';
+                var label = FinStreamConfig.lang === 'pl' ? c.pl : c.en;
+                return '<option value="' + c.id + '"' + sel + '>' + escapeAttr(label) + '</option>';
+            }).join('');
+        }
+
+        function collectionOptionsHtml(selected) {
+            return namedLibraryOptionsHtml(
+                FinStreamConfig.boxSets || [],
+                selected,
+                'collectionPick',
+                'collectionEmpty',
+                'collectionMissing'
+            );
+        }
+
+        function findGenreGroup(key, name) {
+            var groups = FinStreamConfig.genres || [];
+            if (key) {
+                var byKey = groups.find(function (g) { return g.key === key; });
+                if (byKey) {
+                    return byKey;
+                }
+            }
+            var needle = (name || '').trim().toLowerCase();
+            if (!needle) {
+                return null;
+            }
+            return groups.find(function (g) {
+                return (g.names || []).concat(g.aliases || []).some(function (n) {
+                    return String(n).trim().toLowerCase() === needle;
+                });
+            }) || null;
+        }
+
+        function genreGroupLabel(group) {
+            return group.displayName + ' (' + ((group.movieCount || 0) + (group.seriesCount || 0)) + ')';
+        }
+
+        function genreGroupTip(group) {
+            return t('genreCountTip')
+                .replace('{movies}', group.movieCount || 0)
+                .replace('{series}', group.seriesCount || 0)
+                .replace('{names}', (group.names || []).join(', '));
+        }
+
+        // Option values are group keys; an unresolvable saved genre keeps its original key/name.
+        function genreOptionsHtml(slot) {
+            var groups = FinStreamConfig.genres || [];
+            var savedKey = slot.genreKey || '';
+            var savedName = slot.genreName || '';
+            var match = (savedKey || savedName) ? findGenreGroup(savedKey, savedName) : null;
+            var options = [];
+            options.push('<option value="">' + escapeAttr(t(groups.length ? 'genrePick' : 'genreEmpty')) + '</option>');
+            if ((savedKey || savedName) && !match) {
+                options.push(
+                    '<option value="__missing__" selected data-key="' + escapeAttr(savedKey) + '" data-name="' +
+                    escapeAttr(savedName) + '">' + escapeAttr(savedName || savedKey) + ' ' +
+                    escapeAttr(t('genreMissing')) + '</option>'
+                );
+            }
+            groups.forEach(function (g) {
+                var sel = match && match.key === g.key ? ' selected' : '';
+                options.push(
+                    '<option value="' + escapeAttr(g.key) + '"' + sel + ' title="' + escapeAttr(genreGroupTip(g)) + '">' +
+                    escapeAttr(genreGroupLabel(g)) + '</option>'
+                );
+            });
+            return options.join('');
+        }
+
+        function readGenreSelection(select) {
+            var value = select.value;
+            if (!value) {
+                return { key: null, name: null, title: null };
+            }
+            if (value === '__missing__') {
+                var opt = select.options[select.selectedIndex];
+                var name = opt.getAttribute('data-name') || null;
+                return { key: opt.getAttribute('data-key') || null, name: name, title: name };
+            }
+            var group = findGenreGroup(value, null);
+            if (!group) {
+                return { key: null, name: null, title: null };
+            }
+            return {
+                key: group.raw ? null : group.key,
+                name: (group.names || [])[0] || group.displayName,
+                title: group.displayName
+            };
+        }
+
+        function mergeTargetOptionsHtml(selectedKey, ownKey) {
+            var options = ['<option value="">' + escapeAttr(t('genreMergeKeep')) + '</option>'];
+            (FinStreamConfig.genres || []).forEach(function (g) {
+                if (g.key === ownKey) {
+                    return;
+                }
+                var sel = g.key === selectedKey ? ' selected' : '';
+                options.push('<option value="' + escapeAttr(g.key) + '"' + sel + '>' + escapeAttr(g.displayName) + '</option>');
+            });
+            return options.join('');
+        }
+
+        function renderGenreMerges(merges) {
+            var container = document.querySelector('#genreMergesEditor');
+            if (!container) {
+                return;
+            }
+            FinStreamConfig.genreMerges = (merges || []).map(function (m) {
+                return { name: m.Name || m.name || '', targetKey: m.TargetKey || m.targetKey || '' };
+            }).filter(function (m) { return m.name && m.targetKey; });
+
+            var rows = [];
+            var seen = {};
+            FinStreamConfig.genreMerges.forEach(function (m) {
+                var key = m.name.trim().toLowerCase();
+                if (seen[key]) {
+                    return;
+                }
+                seen[key] = true;
+                var owner = findGenreGroup(null, m.name);
+                var count = owner ? null : 0;
+                rows.push({ name: m.name, targetKey: m.targetKey, ownKey: null, count: count });
+            });
+            (FinStreamConfig.genres || []).forEach(function (g) {
+                if (g.matched) {
+                    return;
+                }
+                var name = (g.names || [])[0] || g.displayName;
+                var key = name.trim().toLowerCase();
+                if (seen[key]) {
+                    return;
+                }
+                seen[key] = true;
+                rows.push({ name: name, targetKey: '', ownKey: g.key, count: (g.movieCount || 0) + (g.seriesCount || 0) });
+            });
+
+            if (!rows.length) {
+                container.innerHTML = '<p class="fieldDescription">' + escapeAttr(t('genreMergesEmpty')) + '</p>';
+                return;
+            }
+
+            container.innerHTML = rows.map(function (r) {
+                var countText = r.count === null ? '' : ' — ' + escapeAttr(t('genreMergeTitles').replace('{count}', r.count));
+                return '<div class="selectContainer finstream-merge-row" data-name="' + escapeAttr(r.name) + '">' +
+                    '<label class="selectLabel">' + escapeAttr(r.name) + countText + ' → ' + escapeAttr(t('genreMergeInto')) + '</label>' +
+                    '<select is="emby-select" class="emby-select-withcolor finstream-merge-target">' +
+                    mergeTargetOptionsHtml(r.targetKey, r.ownKey) +
+                    '</select>' +
+                    '</div>';
+            }).join('');
+        }
+
+        function readGenreMerges() {
+            var rows = document.querySelectorAll('#genreMergesEditor .finstream-merge-row');
+            if (!rows.length) {
+                return FinStreamConfig.genreMerges || [];
+            }
+            var result = [];
+            rows.forEach(function (row) {
+                var target = row.querySelector('.finstream-merge-target').value;
+                if (target) {
+                    result.push({ name: row.getAttribute('data-name'), targetKey: target });
+                }
+            });
+            return result;
+        }
+
+        function namedLibraryOptionsHtml(items, selected, pickKey, emptyKey, missingKey) {
+            var selectedName = selected || '';
+            var options = [];
+            var hasSelected = selectedName && items.some(function (b) {
+                return b.name === selectedName;
+            });
+
+            if (!items.length) {
+                options.push(
+                    '<option value="">' + escapeAttr(t(emptyKey)) + '</option>'
+                );
+                if (selectedName) {
+                    options.push(
+                        '<option value="' + escapeAttr(selectedName) + '" selected>' +
+                        escapeAttr(selectedName) + ' ' + escapeAttr(t(missingKey)) +
+                        '</option>'
+                    );
+                }
+                return options.join('');
+            }
+
+            options.push(
+                '<option value="">' + escapeAttr(t(pickKey)) + '</option>'
+            );
+            if (selectedName && !hasSelected) {
+                options.push(
+                    '<option value="' + escapeAttr(selectedName) + '" selected>' +
+                    escapeAttr(selectedName) + ' ' + escapeAttr(t(missingKey)) +
+                    '</option>'
+                );
+            }
+            items.forEach(function (b) {
+                var sel = b.name === selectedName ? ' selected' : '';
+                options.push(
+                    '<option value="' + escapeAttr(b.name) + '"' + sel + '>' +
+                    escapeAttr(b.name) + '</option>'
+                );
+            });
+            return options.join('');
+        }
+
+        function loadBoxSets() {
+            var userId = ApiClient.getCurrentUserId && ApiClient.getCurrentUserId();
+            var query = {
+                IncludeItemTypes: 'BoxSet',
+                Recursive: true,
+                SortBy: 'SortName',
+                SortOrder: 'Ascending',
+                Limit: 500
+            };
+            var request = userId
+                ? ApiClient.getItems(userId, query)
+                : ApiClient.getJSON(ApiClient.getUrl('Items', query));
+            return Promise.resolve(request).then(function (result) {
+                var items = (result && result.Items) || (result && result.items) || [];
+                FinStreamConfig.boxSets = items
+                    .map(function (item) {
+                        return { name: item.Name || item.name || '' };
+                    })
+                    .filter(function (b) {
+                        return !!b.name;
+                    });
+            }).catch(function () {
+                FinStreamConfig.boxSets = [];
+            });
+        }
+
+        function loadGenres() {
+            return ApiClient.getJSON(ApiClient.getUrl('FinStream/Genres', { lang: FinStreamConfig.lang })).then(function (result) {
+                var items = (result && (result.genres || result.Genres)) || [];
+                FinStreamConfig.genres = items
+                    .map(function (g) {
+                        return {
+                            key: g.key || g.Key || '',
+                            displayName: g.displayName || g.DisplayName || '',
+                            names: g.names || g.Names || [],
+                            aliases: g.aliases || g.Aliases || [],
+                            movieCount: g.movieCount || g.MovieCount || 0,
+                            seriesCount: g.seriesCount || g.SeriesCount || 0,
+                            matched: g.matched === true || g.Matched === true
+                        };
+                    })
+                    .filter(function (g) {
+                        return !!g.key && !!g.displayName && g.names.length > 0;
+                    });
+            }).catch(function () {
+                return loadRawGenres();
+            });
+        }
+
+        // Fallback when /FinStream/Genres fails: one entry per raw Jellyfin genre, no merging.
+        function loadRawGenres() {
+            var query = {
+                Recursive: true,
+                SortBy: 'SortName',
+                SortOrder: 'Ascending',
+                IncludeItemTypes: 'Movie,Series',
+                Limit: 500
+            };
+            return ApiClient.getJSON(ApiClient.getUrl('Genres', query)).then(function (result) {
+                var items = (result && result.Items) || (result && result.items) || [];
+                FinStreamConfig.genres = items
+                    .map(function (item) {
+                        var name = item.Name || item.name || '';
+                        return {
+                            key: 'name:' + name.toLowerCase(),
+                            displayName: name,
+                            names: [name],
+                            aliases: [name],
+                            movieCount: item.MovieCount || 0,
+                            seriesCount: item.SeriesCount || 0,
+                            matched: true,
+                            raw: true
+                        };
+                    })
+                    .filter(function (g) {
+                        return !!g.displayName;
+                    });
+            }).catch(function () {
+                FinStreamConfig.genres = [];
+            });
+        }
+
+        function normalizeSlot(slot) {
+            if (!slot) {
+                return emptySlot();
+            }
+            var kind = slot.Kind || slot.kind || 'None';
+            var countryName = slot.CountryName || slot.countryName || null;
+            if (kind === 'Polish') {
+                kind = 'Country';
+                countryName = countryName || 'poland';
+            }
+            return {
+                kind: kind,
+                genreName: slot.GenreName || slot.genreName || null,
+                genreKey: slot.GenreKey || slot.genreKey || null,
+                countryName: countryName,
+                collectionName: slot.CollectionName || slot.collectionName || null,
+                customDisplayName: slot.CustomDisplayName || slot.customDisplayName || null
+            };
+        }
+
+        function isEffectivelyEmpty(slots) {
+            if (!Array.isArray(slots) || slots.length === 0) {
+                return true;
+            }
+            return slots.every(function (s) {
+                var kind = (s && (s.Kind || s.kind)) || 'None';
+                return kind === 'None';
+            });
+        }
+
+        function normalizeSlots(slots, defaults) {
+            if (isEffectivelyEmpty(slots)) {
+                return defaults.map(normalizeSlot).slice(0, FinStreamConfig.maxSlots);
+            }
+            return slots.map(normalizeSlot).slice(0, FinStreamConfig.maxSlots);
+        }
+
+        function kindOptionsHtml(selected) {
+            return FinStreamConfig.kinds.map(function (kind) {
+                var label = FinStreamConfig.kindLabels[kind] || kind;
+                var sel = kind === selected ? ' selected' : '';
+                return '<option value="' + kind + '"' + sel + '>' + label + '</option>';
+            }).join('');
+        }
+
+        function kindLabel(kind) {
+            return FinStreamConfig.kindLabels[kind] || kind || t('kind.None');
+        }
+
+        function escapeAttr(value) {
+            return String(value || '')
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/</g, '&lt;');
+        }
+
+        function displayNameForSlot(slot) {
+            if (slot.customDisplayName || slot.CustomDisplayName) {
+                return slot.customDisplayName || slot.CustomDisplayName;
+            }
+            var kind = slot.kind || slot.Kind;
+            var countryName = slot.countryName || slot.CountryName;
+            var genreName = slot.genreName || slot.GenreName;
+            var genreKey = slot.genreKey || slot.GenreKey;
+            var collectionName = slot.collectionName || slot.CollectionName;
+            if (kind === 'Country' && countryName) {
+                return countryLabel(countryName);
+            }
+            if (kind === 'Genre' && (genreKey || genreName)) {
+                var group = findGenreGroup(genreKey, genreName);
+                return group ? group.displayName : (genreName || genreKey);
+            }
+            if (kind === 'Collection' && collectionName) {
+                return collectionName;
+            }
+            return kindLabel(kind);
+        }
+
+        function setActiveTab(tab) {
+            FinStreamConfig.activeTab = tab;
+            document.querySelectorAll('.finstream-panel').forEach(function (panel) {
+                panel.style.display = panel.getAttribute('data-panel') === tab ? '' : 'none';
+            });
+            document.querySelectorAll('.finstream-tab').forEach(function (btn) {
+                var active = btn.getAttribute('data-tab') === tab;
+                btn.classList.toggle('button-submit', active);
+            });
+        }
+
+        function bindSlotDrag(container, containerId) {
+            var dragFromIndex = null;
+
+            container.querySelectorAll('.finstream-slot-row').forEach(function (row) {
+                var handle = row.querySelector('.finstream-drag-handle');
+                if (!handle) {
+                    return;
+                }
+
+                handle.addEventListener('mousedown', function () {
+                    row.setAttribute('draggable', 'true');
+                });
+                handle.addEventListener('mouseup', function () {
+                    row.removeAttribute('draggable');
+                });
+                handle.addEventListener('mouseleave', function () {
+                    if (dragFromIndex === null) {
+                        row.removeAttribute('draggable');
+                    }
+                });
+
+                row.addEventListener('dragstart', function (e) {
+                    if (!row.getAttribute('draggable')) {
+                        e.preventDefault();
+                        return;
+                    }
+                    dragFromIndex = Number(row.getAttribute('data-index'));
+                    row.classList.add('finstream-dragging');
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', String(dragFromIndex));
+                });
+
+                row.addEventListener('dragend', function () {
+                    row.classList.remove('finstream-dragging');
+                    row.removeAttribute('draggable');
+                    dragFromIndex = null;
+                    container.querySelectorAll('.finstream-slot-row').forEach(function (r) {
+                        r.classList.remove('finstream-drag-over');
+                    });
+                });
+
+                row.addEventListener('dragover', function (e) {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    row.classList.add('finstream-drag-over');
+                });
+
+                row.addEventListener('dragleave', function () {
+                    row.classList.remove('finstream-drag-over');
+                });
+
+                row.addEventListener('drop', function (e) {
+                    e.preventDefault();
+                    row.classList.remove('finstream-drag-over');
+                    var from = dragFromIndex;
+                    if (from === null || isNaN(from)) {
+                        from = Number(e.dataTransfer.getData('text/plain'));
+                    }
+                    var to = Number(row.getAttribute('data-index'));
+                    if (isNaN(from) || isNaN(to) || from === to) {
+                        return;
+                    }
+                    var slots = readSlots(containerId);
+                    if (from < 0 || from >= slots.length || to < 0 || to >= slots.length) {
+                        return;
+                    }
+                    var moved = slots.splice(from, 1)[0];
+                    slots.splice(to, 0, moved);
+                    renderSlots(containerId, slots);
+                });
+            });
+        }
+
+        function renderSlots(containerId, slots) {
+            var container = document.querySelector('#' + containerId);
+            if (!container) {
+                return;
+            }
+            if (!Array.isArray(slots) || slots.length === 0) {
+                slots = [emptySlot()];
+            }
+            container.innerHTML = '';
+            slots.forEach(function (slot, index) {
+                var row = document.createElement('div');
+                row.className = 'inputContainer finstream-slot-row';
+                row.setAttribute('data-index', String(index));
+                row.style.borderBottom = '1px solid rgba(255,255,255,0.1)';
+                row.style.paddingBottom = '0.75em';
+                row.style.marginBottom = '0.75em';
+                row.style.display = 'flex';
+                row.style.flexWrap = 'wrap';
+                row.style.alignItems = 'flex-start';
+                row.style.gap = '0.75em';
+
+                var needsGenre = slot.kind === 'Genre';
+                var needsCountry = slot.kind === 'Country';
+                var needsCollection = slot.kind === 'Collection';
+                var nameValue = displayNameForSlot(slot);
+                row.innerHTML =
+                    '<div class="finstream-drag-handle" title="' + escapeAttr(t('dragReorder')) + '" ' +
+                    'style="cursor:grab;user-select:none;padding:0.6em 0.4em;font-size:1.25em;line-height:1;opacity:0.7;"' +
+                    '>⋮⋮</div>' +
+                    '<div style="flex:1;min-width:12em;">' +
+                    '<div class="inputContainer" style="margin:0;">' +
+                    '<label class="inputLabel">' + escapeAttr(t('slotName')) + '</label>' +
+                    '<input is="emby-input" type="text" class="finstream-title" value="' +
+                    escapeAttr(nameValue) + '" />' +
+                    '</div>' +
+                    '<div class="selectContainer" style="margin-top:0.5em;">' +
+                    '<label class="selectLabel">' + escapeAttr(t('slotType')) + '</label>' +
+                    '<select is="emby-select" class="emby-select-withcolor finstream-kind">' +
+                    kindOptionsHtml(slot.kind) +
+                    '</select>' +
+                    '</div>' +
+                    '<div class="selectContainer finstream-genre-wrap"' + (needsGenre ? '' : ' style="display:none"') + '>' +
+                    '<label class="selectLabel">' + escapeAttr(t('genreName')) + '</label>' +
+                    '<select is="emby-select" class="emby-select-withcolor finstream-genre">' +
+                    genreOptionsHtml(slot) +
+                    '</select>' +
+                    '</div>' +
+                    '<div class="selectContainer finstream-country-wrap"' + (needsCountry ? '' : ' style="display:none"') + '>' +
+                    '<label class="selectLabel">' + escapeAttr(t('countryName')) + '</label>' +
+                    '<select is="emby-select" class="emby-select-withcolor finstream-country">' +
+                    countryOptionsHtml(slot.countryName || 'poland') +
+                    '</select>' +
+                    '</div>' +
+                    '<div class="selectContainer finstream-collection-wrap"' + (needsCollection ? '' : ' style="display:none"') + '>' +
+                    '<label class="selectLabel">' + escapeAttr(t('collectionName')) + '</label>' +
+                    '<select is="emby-select" class="emby-select-withcolor finstream-collection">' +
+                    collectionOptionsHtml(slot.collectionName) +
+                    '</select>' +
+                    '</div>' +
+                    '<button is="emby-button" type="button" class="raised finstream-remove" style="margin-top:0.5em;">' +
+                    '<span>' + escapeAttr(t('remove')) + '</span>' +
+                    '</button>' +
+                    '</div>';
+
+                container.appendChild(row);
+
+                var kindSelect = row.querySelector('.finstream-kind');
+                var titleInput = row.querySelector('.finstream-title');
+                var genreSelect = row.querySelector('.finstream-genre');
+                var countrySelect = row.querySelector('.finstream-country');
+                var collectionSelect = row.querySelector('.finstream-collection');
+                kindSelect.setAttribute('data-prev-kind', slot.kind);
+
+                kindSelect.addEventListener('change', function (e) {
+                    var genreWrap = row.querySelector('.finstream-genre-wrap');
+                    var countryWrap = row.querySelector('.finstream-country-wrap');
+                    var collectionWrap = row.querySelector('.finstream-collection-wrap');
+                    genreWrap.style.display = e.target.value === 'Genre' ? '' : 'none';
+                    countryWrap.style.display = e.target.value === 'Country' ? '' : 'none';
+                    collectionWrap.style.display = e.target.value === 'Collection' ? '' : 'none';
+                    var prevKind = kindSelect.getAttribute('data-prev-kind') || 'None';
+                    var prevLabel = kindLabel(prevKind);
+                    if (prevKind === 'Country') {
+                        prevLabel = countryLabel(countrySelect.value) || prevLabel;
+                    } else if (prevKind === 'Genre') {
+                        prevLabel = readGenreSelection(genreSelect).title || prevLabel;
+                    } else if (prevKind === 'Collection') {
+                        prevLabel = collectionSelect.value.trim() || prevLabel;
+                    }
+                    var currentTitle = titleInput.value.trim();
+                    if (!currentTitle || currentTitle === prevLabel) {
+                        if (e.target.value === 'Country') {
+                            titleInput.value = countryLabel(countrySelect.value);
+                        } else if (e.target.value === 'Genre') {
+                            titleInput.value = readGenreSelection(genreSelect).title || kindLabel(e.target.value);
+                        } else if (e.target.value === 'Collection') {
+                            titleInput.value = collectionSelect.value.trim() || kindLabel(e.target.value);
+                        } else {
+                            titleInput.value = kindLabel(e.target.value);
+                        }
+                    }
+                    kindSelect.setAttribute('data-prev-kind', e.target.value);
+                });
+
+                countrySelect.addEventListener('change', function () {
+                    if (kindSelect.value !== 'Country') {
+                        return;
+                    }
+                    titleInput.value = countryLabel(countrySelect.value);
+                });
+
+                genreSelect.addEventListener('change', function () {
+                    if (kindSelect.value !== 'Genre') {
+                        return;
+                    }
+                    titleInput.value = readGenreSelection(genreSelect).title || kindLabel('Genre');
+                });
+
+                collectionSelect.addEventListener('change', function () {
+                    if (kindSelect.value !== 'Collection') {
+                        return;
+                    }
+                    var name = collectionSelect.value.trim();
+                    if (name) {
+                        titleInput.value = name;
+                    } else {
+                        titleInput.value = kindLabel('Collection');
+                    }
+                });
+
+                row.querySelector('.finstream-remove').addEventListener('click', function () {
+                    var current = readSlots(containerId);
+                    if (current.length <= 1) {
+                        current = [emptySlot()];
+                    } else {
+                        current.splice(index, 1);
+                    }
+                    renderSlots(containerId, current);
+                });
+            });
+
+            bindSlotDrag(container, containerId);
+        }
+
+        function readSlots(containerId) {
+            var rows = document.querySelectorAll('#' + containerId + ' .finstream-slot-row');
+            var result = [];
+            rows.forEach(function (row) {
+                var kind = row.querySelector('.finstream-kind').value;
+                var genre = readGenreSelection(row.querySelector('.finstream-genre'));
+                var country = row.querySelector('.finstream-country').value;
+                var collection = row.querySelector('.finstream-collection').value.trim();
+                var title = row.querySelector('.finstream-title').value.trim();
+                var defaultTitle = kindLabel(kind);
+                if (kind === 'Country') {
+                    defaultTitle = countryLabel(country);
+                } else if (kind === 'Genre' && genre.title) {
+                    defaultTitle = genre.title;
+                } else if (kind === 'Collection' && collection) {
+                    defaultTitle = collection;
+                }
+                // Don't persist the stock kind label — client keeps its own i18n titles.
+                var customTitle = title && title !== defaultTitle ? title : null;
+                result.push({
+                    kind: kind,
+                    genreName: kind === 'Genre' && genre.name ? genre.name : null,
+                    genreKey: kind === 'Genre' && genre.key ? genre.key : null,
+                    countryName: kind === 'Country' && country ? country : null,
+                    collectionName: kind === 'Collection' && collection ? collection : null,
+                    customDisplayName: customTitle
+                });
+            });
+            return result.slice(0, FinStreamConfig.maxSlots);
+        }
+
+        function addSlot(containerId) {
+            var slots = readSlots(containerId);
+            if (slots.length >= FinStreamConfig.maxSlots) {
+                return;
+            }
+            slots.push(emptySlot());
+            renderSlots(containerId, slots);
+        }
+
+        function renderTop10Status(status) {
+            var statusEl = document.querySelector('#refreshTop10Status');
+            if (!statusEl) {
+                return;
+            }
+            FinStreamConfig.lastTop10Status = status;
+
+            if (!status || status.serviceAvailable === false) {
+                statusEl.textContent = t('statusUnavailable');
+                return;
+            }
+
+            if (!status.hasTmdbKey && !status.hasTvdbKey) {
+                statusEl.textContent = t('statusKeysEmpty');
+                return;
+            }
+
+            statusEl.textContent = t('statusCache')
+                .replace('{home}', status.homeCount)
+                .replace('{movies}', status.moviesCount)
+                .replace('{series}', status.seriesCount)
+                .replace('{collections}', status.collectionsCount || 0)
+                .replace('{seriesCollections}', status.seriesCollectionsCount || 0)
+                .replace('{tmdbNote}', status.hasTmdbKey ? '' : t('statusTmdbEmpty'))
+                .replace('{tvdbNote}', status.hasTvdbKey ? '' : t('statusTvdbEmpty'))
+                .replace('{homeUpdated}', status.homeUpdatedAt || t('statusNever'));
+        }
+
+        function loadTop10Status() {
+            ApiClient.ajax({
+                type: 'GET',
+                url: ApiClient.getUrl('FinStream/Top10Status'),
+                dataType: 'json'
+            }).then(function (status) {
+                renderTop10Status(status);
+            }).catch(function () {
+                FinStreamConfig.lastTop10Status = null;
+                document.querySelector('#refreshTop10Status').textContent = t('statusLoadFailed');
+            });
+        }
+
+        FinStreamConfig.lang = readStoredLang();
+        rebuildKindLabels();
+        applyStaticI18n();
+
+        var langSelect = document.querySelector('#FinStreamUiLang');
+        if (langSelect) {
+            langSelect.value = FinStreamConfig.lang;
+            langSelect.addEventListener('change', function () {
+                setLanguage(langSelect.value);
+            });
+        }
+
+        document.querySelectorAll('.finstream-tab').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                setActiveTab(btn.getAttribute('data-tab'));
+            });
+        });
+
+        document.querySelector('#FinStreamConfigPage')
+            .addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+                FinStreamConfig.lang = readStoredLang();
+                applyI18n({ refreshStatus: false });
+                setActiveTab('home');
+                Promise.all([
+                    ApiClient.getPluginConfiguration(FinStreamConfig.pluginUniqueId),
+                    loadBoxSets(),
+                    loadGenres()
+                ]).then(function (results) {
+                    var config = results[0];
+                    renderSlots('homeSlotsEditor', normalizeSlots(config.HomeSlots || config.homeSlots, FinStreamConfig.defaultHome));
+                    renderSlots('moviesSlotsEditor', normalizeSlots(config.MoviesSlots || config.moviesSlots, FinStreamConfig.defaultMovies));
+                    renderSlots('seriesSlotsEditor', normalizeSlots(config.SeriesSlots || config.seriesSlots, FinStreamConfig.defaultSeries));
+                    document.querySelector('#TmdbApiKey').value = config.TmdbApiKey || config.tmdbApiKey || '';
+                    document.querySelector('#TvdbApiKey').value = config.TvdbApiKey || config.tvdbApiKey || '';
+                    document.querySelector('#TvdbPin').value = config.TvdbPin || config.tvdbPin || '';
+                    renderGenreMerges(config.GenreMerges || config.genreMerges || []);
+                    loadTop10Status();
+                    Dashboard.hideLoadingMsg();
+                });
+            });
+
+        document.querySelector('#addHomeSlot').addEventListener('click', function () {
+            addSlot('homeSlotsEditor');
+        });
+        document.querySelector('#addMoviesSlot').addEventListener('click', function () {
+            addSlot('moviesSlotsEditor');
+        });
+        document.querySelector('#addSeriesSlot').addEventListener('click', function () {
+            addSlot('seriesSlotsEditor');
+        });
+
+        document.querySelector('#refreshTop10Btn').addEventListener('click', function () {
+            var statusEl = document.querySelector('#refreshTop10Status');
+            statusEl.textContent = t('statusRefreshing');
+            Dashboard.showLoadingMsg();
+            ApiClient.ajax({
+                type: 'POST',
+                url: ApiClient.getUrl('FinStream/RefreshTop10'),
+                dataType: 'json'
+            }).then(function () {
+                loadTop10Status();
+                Dashboard.hideLoadingMsg();
+            }).catch(function () {
+                statusEl.textContent = t('statusRefreshFailed');
+                Dashboard.hideLoadingMsg();
+            });
+        });
+
+        document.querySelector('#FinStreamConfigForm')
+            .addEventListener('submit', function (e) {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(FinStreamConfig.pluginUniqueId).then(function (config) {
+                    var home = readSlots('homeSlotsEditor');
+                    var movies = readSlots('moviesSlotsEditor');
+                    var series = readSlots('seriesSlotsEditor');
+                    var homeSlots = isEffectivelyEmpty(home) ? FinStreamConfig.defaultHome.map(normalizeSlot) : home;
+                    var moviesSlots = isEffectivelyEmpty(movies) ? FinStreamConfig.defaultMovies.map(normalizeSlot) : movies;
+                    var seriesSlots = isEffectivelyEmpty(series) ? FinStreamConfig.defaultSeries.map(normalizeSlot) : series;
+                    // camelCase matches [JsonPropertyName] on BrowseCategorySlot / PluginConfiguration.
+                    config.homeSlots = homeSlots;
+                    config.moviesSlots = moviesSlots;
+                    config.seriesSlots = seriesSlots;
+                    config.HomeSlots = homeSlots;
+                    config.MoviesSlots = moviesSlots;
+                    config.SeriesSlots = seriesSlots;
+                    config.TmdbApiKey = document.querySelector('#TmdbApiKey').value.trim();
+                    config.TvdbApiKey = document.querySelector('#TvdbApiKey').value.trim();
+                    config.TvdbPin = document.querySelector('#TvdbPin').value.trim();
+                    config.tmdbApiKey = config.TmdbApiKey;
+                    config.tvdbApiKey = config.TvdbApiKey;
+                    config.tvdbPin = config.TvdbPin;
+                    var merges = readGenreMerges().map(function (m) {
+                        return { name: m.name, targetKey: m.targetKey };
+                    });
+                    config.genreMerges = merges;
+                    config.GenreMerges = merges;
+                    ApiClient.updatePluginConfiguration(FinStreamConfig.pluginUniqueId, config).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                        var slots = snapshotSlots();
+                        loadGenres().then(function () {
+                            renderSlots('homeSlotsEditor', slots.home);
+                            renderSlots('moviesSlotsEditor', slots.movies);
+                            renderSlots('seriesSlotsEditor', slots.series);
+                            renderGenreMerges(merges);
+                        });
+                    });
+                });
+
+                e.preventDefault();
+                return false;
+            });
+    </script>
+</div>
+</body>
+</html>

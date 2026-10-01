@@ -1,0 +1,17 @@
+---
+name: "FinStream"
+guid: "a7c3e8f1-4b2d-4e9a-9c1f-8d6e5a4b3c2d"
+version: "1.2.0.0"
+targetAbi: "10.11.11.0"
+framework: "net9.0"
+overview: "Server-side browse layout and Top 10 for FinStream clients"
+description: >
+  Admin-only browse row configuration (Home / Movies / Series) and server-side TMDB Top 10
+  cache, plus TMDB movie collections and TVDB series collections, consumed by FinStream apps.
+  TMDB / TVDB API keys stay on the server.
+category: "General"
+owner: "finstream"
+artifacts:
+  - "Jellyfin.Plugin.FinStream.dll"
+changelog: >
+  1.2.0.0: Genres merged across languages and spellings (GET /FinStream/Genres); genre picker shows one entry per genre with item counts; manual genre merges.

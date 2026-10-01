@@ -1,0 +1,12 @@
+# Skopiuj do local.properties i ustaw ścieżkę do Android SDK oraz (opcjonalnie) lokalne domyślne.
+# Plik local.properties NIE jest commitowany — trzymaj tu sekrety tylko lokalnie.
+
+sdk.dir=C\:\\Users\\YOUR_USER\\AppData\\Local\\Android\\Sdk
+
+# Lokalne domyślne do testów (TV/mobile) — wypełniane przy buildzie do DevDefaultsLocal.
+# Zostaw puste, jeśli wolisz wpisywać wartości w aplikacji.
+finstream.jellyfin.server=
+finstream.tmdb.api.key=
+finstream.youtube.api.key=
+finstream.tvdb.api.key=
+finstream.tvdb.pin=

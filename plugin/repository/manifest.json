@@ -1,0 +1,20 @@
+﻿[
+    {
+        "guid":  "a7c3e8f1-4b2d-4e9a-9c1f-8d6e5a4b3c2d",
+        "name":  "FinStream",
+        "description":  "Admin-only browse layout and server-side TMDB Top 10 for FinStream clients.",
+        "overview":  "Server-side browse layout and Top 10 for FinStream",
+        "owner":  "finstream",
+        "category":  "General",
+        "versions":  [
+                         {
+                             "version":  "1.2.0.0",
+                             "changelog":  "1.2.0.0: Genres merged across languages and spellings (GET /FinStream/Genres); genre picker shows one entry per genre with item counts; manual genre merges.",
+                             "targetAbi":  "10.11.11.0",
+                             "sourceUrl":  "https://YOUR_HOST/finstream-plugin-repo/FinStream_1.2.0.0.zip",
+                             "checksum":  "2914d4dd92247f85ac2ff1940fe0759e",
+                             "timestamp":  "2026-10-01T12:09:57Z"
+                         }
+                     ]
+    }
+]

@@ -1,0 +1,15 @@
+---
+description: TV APK version name must use major version 7 (filenames start with finstream-tv-7.)
+globs: android/tv/build.gradle.kts,scripts/build-tv-apk.ps1
+alwaysApply: false
+---
+
+# TV APK version major = 7
+
+The TV app `versionName` and APK filenames must use **major version 7**, not older majors.
+
+- Example filename: `finstream-tv-7.0.0-RC-vc465.apk`
+- `android/tv/build.gradle.kts`: `versionName = "7.x.y"` (never older majors)
+- `scripts/build-tv-apk.ps1`: bumps patch via `$TvVersionMajor = 7` in `Get-NextPatchVersionName`
+
+When changing versioning logic, keep the first digit of `versionName` at **7**.
