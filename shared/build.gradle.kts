@@ -10,12 +10,15 @@ val generateDevDefaults by tasks.registering {
     description = "Generates DevDefaultsLocal from root local.properties (gitignored secrets)."
     val outputDir = layout.buildDirectory.dir("generated/devDefaults/kotlin")
     val localPropsFile = rootProject.file("local.properties")
+    // -Pfinstream.publicBuild=true: builds meant for distribution must not embed local.properties values.
+    val publicBuild = providers.gradleProperty("finstream.publicBuild").map { it.toBoolean() }.orElse(false)
     inputs.file(localPropsFile).optional()
+    inputs.property("publicBuild", publicBuild)
     outputs.dir(outputDir)
 
     doLast {
         val props = Properties()
-        if (localPropsFile.exists()) {
+        if (!publicBuild.get() && localPropsFile.exists()) {
             localPropsFile.reader(Charsets.UTF_8).use { props.load(it) }
         }
         fun prop(key: String): String = props.getProperty(key, "").orEmpty().trim()

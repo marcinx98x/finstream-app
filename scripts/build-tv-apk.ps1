@@ -5,7 +5,7 @@ $KeystorePath = Join-Path $ProjectRoot "android\tv\keystore\finstream-debug.keys
 $LegacyApkPath = Join-Path $ProjectRoot "android\tv\build\outputs\apk\debug\tv-debug.apk"
 $DistDir = Join-Path $ProjectRoot "dist"
 $VersionCodePattern = 'vc(\d+)'
-$TvVersionMajor = 7
+$TvVersionMajor = 8
 
 function Get-VersionCodeFromFileName {
     param([string]$FileName)

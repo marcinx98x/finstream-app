@@ -59,7 +59,16 @@ val packagingDesktopMsi = gradle.startParameter.taskNames.any { name ->
         t.equals("packageReleaseMsi", ignoreCase = true)
 }
 
-val desktopMsiVersion = if (packagingDesktopMsi) {
+// -Pfinstream.desktopVersion=X.Y.Z pins the version (e.g. a major bump); later builds auto-bump from it.
+val pinnedDesktopVersion = providers.gradleProperty("finstream.desktopVersion").orNull?.trim()
+
+val desktopMsiVersion = if (!pinnedDesktopVersion.isNullOrEmpty()) {
+    require(Regex("""\d{1,3}\.\d{1,3}\.\d{1,3}""").matches(pinnedDesktopVersion)) {
+        "finstream.desktopVersion must be MAJOR.MINOR.PATCH, got '$pinnedDesktopVersion'"
+    }
+    if (packagingDesktopMsi) file("msi-build-version.txt").writeText(pinnedDesktopVersion)
+    pinnedDesktopVersion
+} else if (packagingDesktopMsi) {
     nextDesktopMsiVersion()
 } else {
     file("msi-build-version.txt").takeIf { it.exists() }?.readText()?.trim() ?: "1.0.1"

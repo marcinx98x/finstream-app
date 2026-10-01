@@ -4,7 +4,7 @@ $GradleFile = Join-Path $ProjectRoot "android\app\build.gradle.kts"
 $LegacyApkPath = Join-Path $ProjectRoot "android\app\build\outputs\apk\debug\app-debug.apk"
 $DistDir = Join-Path $ProjectRoot "dist"
 $VersionCodePattern = 'vc(\d+)'
-$PhoneVersionMajor = 2
+$PhoneVersionMajor = 3
 
 function Get-VersionCodeFromFileName {
     param([string]$FileName)
@@ -46,6 +46,10 @@ function Get-NextPatchVersionName {
     # Strip optional -RC suffix before bumping patch.
     $base = $CurrentVersionName -replace '-RC$', ''
     if ($base -match '^(\d+)\.(\d+)\.(\d+)$') {
+        $major = [int]$Matches[1]
+        if ($major -ne $PhoneVersionMajor) {
+            return "$PhoneVersionMajor.0.0-RC"
+        }
         $minor = [int]$Matches[2]
         $patch = [int]$Matches[3] + 1
         return "$PhoneVersionMajor.$minor.$patch-RC"
