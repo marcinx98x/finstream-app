@@ -348,6 +348,17 @@ HttpClient SSL (`allowInsecure`) is recreated by `HttpClientProvider` when the f
 
 See [docs/server-config.md](docs/server-config.md).
 
+## Feedback, bugs and ideas
+
+FinStream is built in the open and gets better with every report. **Your feedback genuinely shapes the app** — if something doesn't work, looks off, or you're missing a feature, I'd love to hear about it.
+
+- **Found a bug?** [Open a bug report](https://github.com/marcinx98x/finstream-app/issues/new?template=bug_report.md). The most helpful details are: device (e.g. Sony BRAVIA, Galaxy S23, Windows 11), FinStream version, Jellyfin server version, what you did, what you expected and what happened. Screenshots or a short video help a lot.
+- **Playback problem?** Add the file's codec/container (e.g. HEVC in MKV, AV1, DTS audio) and which player engine you used (Auto / ExoPlayer / MPV).
+- **Have an idea?** [Suggest a feature](https://github.com/marcinx98x/finstream-app/issues/new?template=feature_request.md) — new screens, settings, player options, anything that would make your evenings on the couch better. Small quality-of-life ideas are just as welcome as big ones.
+- **Something unclear in the docs?** That counts as a bug too — let me know.
+
+Before opening a new issue, take a quick look at the [existing ones](https://github.com/marcinx98x/finstream-app/issues) — maybe someone has already reported it; a thumbs-up reaction on that issue helps me prioritise.
+
 ## Support
 
 FinStream is free and every feature is available to everyone. If you find it useful and want to support further development, you can make a voluntary contribution:
