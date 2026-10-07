@@ -12,8 +12,8 @@
                              "changelog":  "1.2.0.0: Genres merged across languages and spellings (GET /FinStream/Genres); genre picker shows one entry per genre with item counts; manual genre merges.",
                              "targetAbi":  "10.11.11.0",
                              "sourceUrl":  "https://YOUR_HOST/finstream-plugin-repo/FinStream_1.2.0.0.zip",
-                             "checksum":  "04761ce01f45d3b72fe6e2acb2092ea8",
-                             "timestamp":  "2026-10-01T13:51:42Z"
+                             "checksum":  "477a060560d0219b82113b4876abae7b",
+                             "timestamp":  "2026-10-01T14:01:58Z"
                          }
                      ]
     }
