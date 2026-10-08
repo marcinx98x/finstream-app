@@ -34,6 +34,8 @@ import com.finstream.shared.model.DetailNavigationTarget
 import com.finstream.android.core.homescreen.TvHomeScreenBridge
 import com.finstream.android.core.playback.RemotePlayerBridge
 import com.finstream.android.core.viewmodel.CatalogType
+import com.finstream.android.core.viewmodel.DetailViewModel
+import com.finstream.android.core.viewmodel.SeriesDetailPanel
 import com.finstream.android.core.viewmodel.SplashDestination
 import com.finstream.shared.model.PlaystateCommand
 import com.finstream.shared.model.RemotePlaybackCommand
@@ -50,6 +52,7 @@ import com.finstream.ui.screens.LoginScreen
 import com.finstream.ui.screens.PlayerScreen
 import com.finstream.ui.screens.ServerScreen
 import com.finstream.ui.screens.TrailerScreen
+import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
 @Composable
@@ -416,29 +419,39 @@ fun TvNavHost(
                         onPlaybackSettingsSaved = { saved -> playbackSettings = saved },
                         contentReloadKey = contentReloadKey,
                     )
-                    is TvScreen.Detail -> DetailScreen(
-                        itemId = current.itemId,
-                        preferredSeasonNumber = current.preferredSeasonNumber,
-                        focusEpisodeId = current.focusEpisodeId,
-                        playbackRefreshKey = detailPlaybackRefreshKey,
-                        onBack = { pop() },
-                        onPlay = { id, ticks ->
-                            val detailIndex = backStack.indexOfLast { it is TvScreen.Detail }
-                            if (detailIndex >= 0) {
-                                val detail = backStack[detailIndex] as TvScreen.Detail
-                                backStack[detailIndex] = detail.copy(focusEpisodeId = id)
-                            }
-                            navigate(TvScreen.Player(id, ticks))
-                        },
-                        onDetailNavigate = { id, season ->
-                            navigate(TvScreen.Detail(id, preferredSeasonNumber = season))
-                        },
-                        onWatchTrailer = { source, title ->
-                            navigate(TvScreen.Trailer(source.trailerItemId, title))
-                        },
-                        useTvLayout = true,
-                        usePillActionButtons = false,
-                    )
+                    is TvScreen.Detail -> {
+                        val detailViewModel: DetailViewModel = koinViewModel()
+                        DetailScreen(
+                            itemId = current.itemId,
+                            preferredSeasonNumber = current.preferredSeasonNumber,
+                            focusEpisodeId = current.focusEpisodeId,
+                            restoreEpisodesPanel = current.restoreEpisodesPanel,
+                            playbackRefreshKey = detailPlaybackRefreshKey,
+                            onBack = { pop() },
+                            onPlay = { id, ticks ->
+                                val detailIndex = backStack.indexOfLast { it is TvScreen.Detail }
+                                if (detailIndex >= 0) {
+                                    val detail = backStack[detailIndex] as TvScreen.Detail
+                                    val episodesOpen = detailViewModel.uiState.value.seriesPanel ==
+                                        SeriesDetailPanel.EpisodesMore
+                                    backStack[detailIndex] = detail.copy(
+                                        focusEpisodeId = id,
+                                        restoreEpisodesPanel = episodesOpen,
+                                    )
+                                }
+                                navigate(TvScreen.Player(id, ticks))
+                            },
+                            onDetailNavigate = { id, season ->
+                                navigate(TvScreen.Detail(id, preferredSeasonNumber = season))
+                            },
+                            onWatchTrailer = { source, title ->
+                                navigate(TvScreen.Trailer(source.trailerItemId, title))
+                            },
+                            useTvLayout = true,
+                            usePillActionButtons = false,
+                            viewModel = detailViewModel,
+                        )
+                    }
                     is TvScreen.Trailer -> TrailerScreen(
                         trailerItemId = current.trailerItemId,
                         title = current.title,
@@ -953,6 +966,7 @@ private sealed interface TvScreen {
         val itemId: String,
         val preferredSeasonNumber: Int? = null,
         val focusEpisodeId: String? = null,
+        val restoreEpisodesPanel: Boolean = false,
     ) : TvScreen
     data class Player(
         val itemId: String = "",

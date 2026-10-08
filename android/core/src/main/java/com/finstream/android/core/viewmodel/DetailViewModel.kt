@@ -114,8 +114,15 @@ class DetailViewModel(
         }
     }
 
-    fun load(itemId: String, preferredSeasonNumber: Int? = null, focusEpisodeId: String? = null) {
+    fun load(
+        itemId: String,
+        preferredSeasonNumber: Int? = null,
+        focusEpisodeId: String? = null,
+        restoreEpisodesPanel: Boolean? = null,
+    ) {
         viewModelScope.launch {
+            val previousItemId = _uiState.value.item?.id
+            val previousPanel = _uiState.value.seriesPanel
             _uiState.value = DetailUiState(isLoading = true)
             runCatching {
                 var item = libraryRepository.getItem(itemId)
@@ -131,6 +138,19 @@ class DetailViewModel(
                 val resolvedItemId = item.id
                 if (item.type == JellyfinItemType.Series) {
                     val fastResult = loadSeriesEpisodesFast(resolvedItemId, seasonNumber)
+                    val seriesPanel = when (restoreEpisodesPanel) {
+                        true -> SeriesDetailPanel.EpisodesMore
+                        false -> SeriesDetailPanel.Hero
+                        null -> if (
+                            previousPanel == SeriesDetailPanel.EpisodesMore &&
+                            previousItemId != null &&
+                            (previousItemId == resolvedItemId || previousItemId == itemId)
+                        ) {
+                            SeriesDetailPanel.EpisodesMore
+                        } else {
+                            SeriesDetailPanel.Hero
+                        }
+                    }
                     DetailUiState(
                         isLoading = false,
                         isLoadingSeriesMetadata = true,
@@ -140,7 +160,7 @@ class DetailViewModel(
                         selectedSeasonId = fastResult.selectedSeasonId,
                         seasonCompletion = emptyMap(),
                         allSeriesEpisodes = fastResult.allEpisodes,
-                        seriesPanel = SeriesDetailPanel.Hero,
+                        seriesPanel = seriesPanel,
                         sidebarSelection = fastResult.selectedSeasonId?.let { SeriesSidebarSelection.Season(it) },
                         focusEpisodeId = resolvedFocusEpisodeId,
                     )

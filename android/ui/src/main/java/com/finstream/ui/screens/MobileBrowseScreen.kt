@@ -90,7 +90,6 @@ import com.finstream.shared.model.partialPlaybackProgress
 import com.finstream.shared.model.resolveTileFocusBadges
 import com.finstream.shared.presentation.BrowseSection
 import kotlin.math.abs
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
@@ -490,21 +489,47 @@ private fun TabletMetadataBrowseContent(
 private const val BrowseHeroKey = "browse_hero"
 
 /**
- * Hero dociera zwykle po wierszach (szkieletach), a LazyColumn trzyma pozycje na pierwszym
- * widocznym kluczu - wstawiony nad nim hero lądowałby poza ekranem.
+ * Hero dociera po wierszach, a LazyColumn trzyma pierwszy widoczny klucz, więc baner
+ * ląduje nad ekranem. Zapisana pozycja listy robi to samo przy kolejnym wejściu.
+ * Trzymaj Home na banerze po każdym doładowaniu, aż użytkownik sam przewinie.
  */
 @Composable
 private fun RevealLateHero(columnState: LazyListState, showHero: Boolean) {
     LaunchedEffect(columnState, showHero) {
         if (!showHero) return@LaunchedEffect
-        val first = snapshotFlow { columnState.layoutInfo.visibleItemsInfo.firstOrNull() }
-            .first { it != null && (it.key == BrowseHeroKey || it.index > 0) }
-            ?: return@LaunchedEffect
-        if (first.key != BrowseHeroKey && first.index == 1 && columnState.firstVisibleItemScrollOffset == 0) {
+        var pinToHero = true
+        var ownScroll = false
+        snapshotFlow {
+            val first = columnState.layoutInfo.visibleItemsInfo.firstOrNull()
+            HeroPinAnchor(
+                key = first?.key,
+                index = columnState.firstVisibleItemIndex,
+                offset = columnState.firstVisibleItemScrollOffset,
+                scrolling = columnState.isScrollInProgress,
+            )
+        }.collect { anchor ->
+            if (!pinToHero) return@collect
+            if (anchor.scrolling) {
+                if (!ownScroll) pinToHero = false
+                return@collect
+            }
+            if (ownScroll) ownScroll = false
+            val heroAtTop = anchor.key == BrowseHeroKey && anchor.index == 0 && anchor.offset == 0
+            if (heroAtTop || anchor.key == null) return@collect
+            // Już na zerze, ale baner jeszcze nie wszedł do layoutu — scroll nic nie zmieni.
+            if (anchor.index == 0 && anchor.offset == 0) return@collect
+            ownScroll = true
             columnState.scrollToItem(0)
         }
     }
 }
+
+private data class HeroPinAnchor(
+    val key: Any?,
+    val index: Int,
+    val offset: Int,
+    val scrolling: Boolean,
+)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

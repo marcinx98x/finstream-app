@@ -1,5 +1,6 @@
 package com.finstream.android.core.viewmodel
 
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -37,6 +38,7 @@ import com.finstream.shared.playback.TrickplayManifest
 import com.finstream.shared.playback.TrickplayResolver
 import com.finstream.shared.playback.resolveTrickplayManifestSource
 import com.finstream.shared.playback.resolveOutroWindow
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -59,6 +61,15 @@ private const val END_OF_FILE_SKIP_MARGIN_MS = 250L
 
 /** Fallback delay after which the end-of-media event is assumed lost (stalled transcode). */
 private const val END_OF_FILE_WATCHDOG_MS = 5_000L
+
+/** How long to wait for Jellyfin after the stream dies before leaving the player. */
+private const val SERVER_RECONNECT_WINDOW_MS = 60_000L
+
+/** Pause between server probes so a restart has time to bind the port. */
+private const val SERVER_RECONNECT_PROBE_INTERVAL_MS = 2_000L
+
+/** One probe must not sit on the shared client's 30s connect timeout. */
+private const val SERVER_RECONNECT_PROBE_TIMEOUT_MS = 3_000L
 
 /** After zero-start load, accept engine position as "started" once within this window. */
 private const val ZERO_START_CONFIRM_MAX_MS = 5_000L
@@ -203,6 +214,17 @@ class PlayerViewModel(
     private var triedMpvFallback: Boolean = false
     private var triedTranscodeFallback: Boolean = false
     private var forceVideoTranscodeActive: Boolean = false
+    /** Network/5xx transcode attempt should fall into the server-reconnect loop if it cannot start. */
+    private var transcodeFallbackFeedsReconnect: Boolean = false
+    private var reconnectJob: Job? = null
+    /** Elapsed-realtime deadline for the current outage. 0 means playback is healthy. */
+    private var reconnectUntilMs: Long = 0L
+    /** Position captured when the outage started, so a dying player cannot rewind it to zero. */
+    private var reconnectPositionTicks: Long = 0L
+    /** True after a fresh stream was requested and we are waiting for the engine to become ready. */
+    private var reconnectResumeReady: Boolean = false
+    /** User already left; a late probe must not pop another screen. */
+    private var playerLeaving: Boolean = false
 
     private val introSkipGate = SkipPillEntryGate()
     private val recapSkipGate = SkipPillEntryGate()
@@ -211,10 +233,12 @@ class PlayerViewModel(
     fun load(itemId: String, startTicks: Long) {
         // Sync clear before any suspend so PlayerScreen cannot attach the previous stream
         // (nav itemId change race) or poll EOF ticks into the next binge episode.
+        playerLeaving = false
         loadJob?.cancel()
         hideControlsJob?.cancel()
         endOfFileWatchdogJob?.cancel()
         progressJob?.cancel()
+        cancelServerReconnect()
         isDirectStream = false
         isLocalDownloadPlayback = false
         progressFlushed = false
@@ -286,10 +310,12 @@ class PlayerViewModel(
     }
 
     fun loadDirectUrl(url: String, title: String) {
+        playerLeaving = false
         loadJob?.cancel()
         hideControlsJob?.cancel()
         endOfFileWatchdogJob?.cancel()
         progressJob?.cancel()
+        cancelServerReconnect()
         isDirectStream = true
         isLocalDownloadPlayback = false
         progressFlushed = false
@@ -733,6 +759,22 @@ class PlayerViewModel(
         _uiState.value = _uiState.value.copy(isPaused = paused)
     }
 
+    /** Engine reached READY on the stream requested after the server came back. */
+    fun onEngineReady() {
+        if (!reconnectResumeReady) return
+        reconnectResumeReady = false
+        reconnectUntilMs = 0L
+        reconnectJob?.cancel()
+        reconnectJob = null
+    }
+
+    /** User left the player (back, or the screen is going away). Stop probing. */
+    fun onPlayerLeaving() {
+        playerLeaving = true
+        cancelServerReconnect()
+        loadJob?.cancel()
+    }
+
     fun togglePlayPause(): Boolean {
         val paused = !_uiState.value.isPaused
         _uiState.value = _uiState.value.copy(isPaused = paused, showControls = true)
@@ -1130,40 +1172,147 @@ class PlayerViewModel(
     }
 
     /**
-     * Fatal engine failure. Decoder problems walk the fallback ladder. A refused HTTP status
-     * fails the same on every backend, so that path ends here. A network timeout is different:
-     * it often means the server is still spinning up ffmpeg for HLS, so one forced-transcode
-     * attempt (with a longer HTTP wait) is still worth trying when nothing else has been.
+     * Fatal engine failure. Decoder problems walk the fallback ladder, then leave the player.
+     * A network drop or HTTP 5xx waits for Jellyfin to come back and opens a new stream at the
+     * saved position. Other HTTP errors leave immediately. Nothing here puts an error code on screen.
      */
     fun onPlaybackError(failure: PlaybackFailure) {
         endOfFileWatchdogJob?.cancel()
+        reconnectResumeReady = false
         Log.w(TAG, "playback failed kind=${failure.kind} http=${failure.httpStatus} url=${redactedStreamUrl()}")
 
         if (failure.httpStatus == 401) {
+            cancelServerReconnect()
             SessionUnauthorizedHandler.notifyUnauthorized()
             return
         }
 
         when (failure.kind) {
-            PlaybackFailureKind.Server -> Unit
-
-            PlaybackFailureKind.Network -> {
-                if (startTranscodeFallback()) return
+            PlaybackFailureKind.Server -> {
+                val status = failure.httpStatus
+                if (status != null && status >= 500) {
+                    recoverFromServerOutage()
+                } else {
+                    exitAfterUnrecoverablePlayback()
+                }
             }
+
+            PlaybackFailureKind.Network -> recoverFromServerOutage()
 
             // Software decoding a stream that already overwhelmed the hardware decoder only
             // swaps a black screen for stutter, so ask the server to re-encode first.
             PlaybackFailureKind.DecoderOverload -> {
                 rememberUnsupportedCodec()
                 if (startTranscodeFallback() || startMpvFallback()) return
+                exitAfterUnrecoverablePlayback()
             }
 
             PlaybackFailureKind.Decoder, PlaybackFailureKind.Other -> {
                 rememberUnsupportedCodec()
                 if (startMpvFallback() || startTranscodeFallback()) return
+                exitAfterUnrecoverablePlayback()
             }
         }
-        showPlaybackFailure(failure)
+    }
+
+    /**
+     * One forced-transcode attempt covers a slow ffmpeg cold start. If the server is actually
+     * down, probe it for about a minute and resume from the position captured at the outage.
+     */
+    private fun recoverFromServerOutage() {
+        if (!canReconnectToServer()) {
+            exitAfterUnrecoverablePlayback()
+            return
+        }
+        if (startTranscodeFallback(thenReconnect = true)) return
+        beginOrContinueServerReconnect()
+    }
+
+    private fun canReconnectToServer(): Boolean =
+        !isLocalDownloadPlayback && !isDirectStream && currentItemId.isNotEmpty()
+
+    private fun beginOrContinueServerReconnect() {
+        if (!canReconnectToServer()) {
+            exitAfterUnrecoverablePlayback()
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (reconnectUntilMs == 0L || now >= reconnectUntilMs) {
+            if (reconnectUntilMs != 0L && now >= reconnectUntilMs) {
+                exitAfterUnrecoverablePlayback()
+                return
+            }
+            reconnectUntilMs = now + SERVER_RECONNECT_WINDOW_MS
+            reconnectPositionTicks = currentPositionTicks.coerceAtLeast(0L)
+        }
+        if (reconnectJob?.isActive == true) return
+        val position = reconnectPositionTicks
+        _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+        reconnectJob = viewModelScope.launch {
+            while (isActive && SystemClock.elapsedRealtime() < reconnectUntilMs) {
+                val serverUp = libraryRepository.pingCurrentServer(SERVER_RECONNECT_PROBE_TIMEOUT_MS)
+                if (!isActive) return@launch
+                if (serverUp && resumeStreamAfterReconnect(position)) {
+                    reconnectResumeReady = true
+                    return@launch
+                }
+                val remaining = reconnectUntilMs - SystemClock.elapsedRealtime()
+                if (remaining <= 0L) break
+                delay(minOf(SERVER_RECONNECT_PROBE_INTERVAL_MS, remaining))
+            }
+            if (isActive) exitAfterUnrecoverablePlayback()
+        }
+    }
+
+    private suspend fun resumeStreamAfterReconnect(positionTicks: Long): Boolean {
+        val itemId = currentItemId
+        if (itemId.isEmpty()) return false
+        progressJob?.cancel()
+        val previousStream = _uiState.value.stream
+        if (previousStream != null && previousStream.itemId.isNotBlank()) {
+            try {
+                playbackRepository.reportStopped(
+                    itemId = previousStream.itemId,
+                    mediaSourceId = previousStream.mediaSourceId,
+                    playSessionId = previousStream.playSessionId,
+                    positionTicks = positionTicks,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            }
+        }
+        awaitingEngineBind = true
+        _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+        return try {
+            val generation = ++loadGeneration
+            loadPlayback(itemId, positionTicks, generation)
+            generation == loadGeneration && itemId == currentItemId
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(TAG, "resume after reconnect failed: ${error.message}")
+            if (itemId == currentItemId) {
+                _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            }
+            false
+        }
+    }
+
+    private fun exitAfterUnrecoverablePlayback() {
+        if (playerLeaving) return
+        Log.w(TAG, "playback unrecoverable, leaving player item=$currentItemId")
+        cancelServerReconnect()
+        requestExitAfterPlaybackEnd()
+    }
+
+    private fun cancelServerReconnect() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectUntilMs = 0L
+        reconnectPositionTicks = 0L
+        reconnectResumeReady = false
+        transcodeFallbackFeedsReconnect = false
     }
 
     /**
@@ -1192,8 +1341,9 @@ class PlayerViewModel(
         return true
     }
 
-    private fun startTranscodeFallback(): Boolean {
+    private fun startTranscodeFallback(thenReconnect: Boolean = false): Boolean {
         if (!canFallBackToTranscode()) return false
+        transcodeFallbackFeedsReconnect = thenReconnect
         triedTranscodeFallback = true
         forceVideoTranscodeActive = true
         // Re-encoded h264/aac HLS is ExoPlayer's path. Keeping MPV here only stacked a second
@@ -1215,73 +1365,46 @@ class PlayerViewModel(
             !isLocalDownloadPlayback &&
             currentItemId.isNotEmpty()
 
-    private fun showPlaybackFailure(failure: PlaybackFailure) {
-        _uiState.value = _uiState.value.copy(
-            isLoading = false,
-            error = buildPlaybackErrorMessage(failure),
-        )
-    }
-
-    /**
-     * Names the cause and every rung already tried, so a broken server transcoder is diagnosable
-     * from the TV instead of only from the Jellyfin logs.
-     */
-    private fun buildPlaybackErrorMessage(failure: PlaybackFailure): String {
-        val headline = when (failure.kind) {
-            PlaybackFailureKind.Server -> Strings.get(Strings.StringKey.PLAYBACK_ERROR_SERVER)
-            PlaybackFailureKind.Network -> Strings.get(Strings.StringKey.PLAYBACK_ERROR_NETWORK)
-            else -> Strings.get(Strings.StringKey.PLAYBACK_ERROR_DECODER)
-        }
-        val details = buildList {
-            failure.httpStatus?.let {
-                add(Strings.get(Strings.StringKey.PLAYBACK_ERROR_HTTP_STATUS).format(it))
-            }
-            add(failure.message)
-            val startedWithMpv = enginePreference == VideoEngine.MPV && mpvSupported
-            val attempts = buildList {
-                if (startedWithMpv) {
-                    add(Strings.get(Strings.StringKey.PLAYBACK_ATTEMPT_MPV))
-                } else {
-                    add(Strings.get(Strings.StringKey.PLAYBACK_ATTEMPT_EXOPLAYER))
-                    if (triedMpvFallback) add(Strings.get(Strings.StringKey.PLAYBACK_ATTEMPT_MPV))
-                }
-                if (triedTranscodeFallback) add(Strings.get(Strings.StringKey.PLAYBACK_ATTEMPT_TRANSCODE))
-            }
-            if (attempts.size > 1) {
-                add(Strings.get(Strings.StringKey.PLAYBACK_ERROR_ATTEMPTS).format(attempts.joinToString(" → ")))
-            }
-        }
-        return "$headline\n${details.joinToString(" · ")}"
-    }
-
     /** Stream URLs carry the access token, which must never reach logcat. */
     private fun redactedStreamUrl(): String =
         _uiState.value.stream?.url?.substringBefore("api_key=") ?: "<brak>"
 
     private fun reloadWithForcedTranscode() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             val itemId = currentItemId
             val previousState = _uiState.value
             val position = trustedReloadPositionTicks(previousState)
             progressJob?.cancel()
-            loadJob?.cancel()
             // Leaves no orphaned ffmpeg job behind when the previous session was a transcode.
             previousState.stream?.let { oldStream ->
-                runCatching {
+                try {
                     playbackRepository.reportStopped(
                         itemId = oldStream.itemId,
                         mediaSourceId = oldStream.mediaSourceId,
                         playSessionId = oldStream.playSessionId,
                         positionTicks = position,
                     )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
                 }
             }
             _uiState.value = previousState.copy(isLoading = true, error = null)
             runCatching {
                 val generation = ++loadGeneration
                 loadPlayback(itemId, position, generation)
+            }.onSuccess {
+                transcodeFallbackFeedsReconnect = false
             }.onFailure { error ->
-                _uiState.value = _uiState.value.copy(isLoading = false, error = error.message)
+                if (error is CancellationException) throw error
+                val reconnect = transcodeFallbackFeedsReconnect
+                transcodeFallbackFeedsReconnect = false
+                if (reconnect) {
+                    beginOrContinueServerReconnect()
+                } else {
+                    exitAfterUnrecoverablePlayback()
+                }
             }
         }
     }
@@ -1740,6 +1863,7 @@ class PlayerViewModel(
             remotePlayerBridge.controller = null
         }
         super.onCleared()
+        cancelServerReconnect()
         loadJob?.cancel()
         progressJob?.cancel()
         hideControlsJob?.cancel()

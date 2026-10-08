@@ -57,10 +57,12 @@ import com.finstream.shared.settings.TrackLanguageMatcher
 import com.finstream.shared.settings.PlaybackMode
 import com.finstream.shared.settings.MaxPlaybackResolution
 import kotlin.random.Random
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -153,6 +155,26 @@ class LibraryRepository(
 
     private fun requireSession(): ServerSession =
         sessionManager.currentSession() ?: error("Not authenticated")
+
+    /**
+     * Lightweight check that Jellyfin is accepting requests again.
+     * [timeoutMs] cuts the wait short of the client's 30s connect timeout.
+     */
+    suspend fun pingCurrentServer(timeoutMs: Long): Boolean {
+        val session = sessionManager.currentSession() ?: return false
+        val url = session.serverUrl.trim().trimEnd('/')
+        if (url.isEmpty()) return false
+        return try {
+            withTimeout(timeoutMs) {
+                apiClient.getPublicSystemInfo(url)
+            }
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     suspend fun cachedProfilePickerPromo(): ProfilePickerPromo? {
         val serverUrl = authRepository.getSavedServer()?.url ?: return null

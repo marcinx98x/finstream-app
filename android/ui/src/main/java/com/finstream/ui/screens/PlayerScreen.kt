@@ -177,6 +177,7 @@ fun PlayerScreen(
         engine.attach(videoContainer)
         engine.listener = object : PlaybackEngineListener {
             override fun onReady() {
+                viewModel.onEngineReady()
                 if (!resumeSeekPendingState.value) return
                 val targetMs = viewModel.pendingResumeTargetMs()
                 if (targetMs > 0L && engine.currentPositionMs < targetMs - 500L) {
@@ -261,6 +262,7 @@ fun PlayerScreen(
     }
 
     fun exitPlayer() {
+        viewModel.onPlayerLeaving()
         com.finstream.android.core.pip.PhonePipSession.active = false
         engine.pause()
         val duration = engine.durationMs.takeIf { it > 0 } ?: state.durationMs

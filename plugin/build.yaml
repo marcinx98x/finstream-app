@@ -1,7 +1,7 @@
 ---
 name: "FinStream"
 guid: "a7c3e8f1-4b2d-4e9a-9c1f-8d6e5a4b3c2d"
-version: "1.2.0.0"
+version: "1.2.1.0"
 targetAbi: "10.11.11.0"
 framework: "net9.0"
 overview: "Server-side browse layout and Top 10 for FinStream clients"
@@ -14,4 +14,4 @@ owner: "finstream"
 artifacts:
   - "Jellyfin.Plugin.FinStream.dll"
 changelog: >
-  1.2.0.0: Genres merged across languages and spellings (GET /FinStream/Genres); genre picker shows one entry per genre with item counts; manual genre merges.
+  1.2.1.0: Browse category rows are no longer duplicated after a server restart.

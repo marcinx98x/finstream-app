@@ -108,6 +108,7 @@ fun DetailScreen(
     itemId: String,
     preferredSeasonNumber: Int? = null,
     focusEpisodeId: String? = null,
+    restoreEpisodesPanel: Boolean? = null,
     playbackRefreshKey: Int = 0,
     onBack: () -> Unit,
     onPlay: (String, Long) -> Unit,
@@ -120,8 +121,8 @@ fun DetailScreen(
     val state by viewModel.uiState.collectAsState()
     val horizontalPadding = if (useTvLayout) FinStreamDimens.NavContentPadding else FinStreamDimens.ScreenPadding
 
-    LaunchedEffect(itemId, preferredSeasonNumber, focusEpisodeId) {
-        viewModel.load(itemId, preferredSeasonNumber, focusEpisodeId)
+    LaunchedEffect(itemId, preferredSeasonNumber, focusEpisodeId, restoreEpisodesPanel) {
+        viewModel.load(itemId, preferredSeasonNumber, focusEpisodeId, restoreEpisodesPanel)
     }
 
     LaunchedEffect(playbackRefreshKey) {

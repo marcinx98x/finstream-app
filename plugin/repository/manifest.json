@@ -8,12 +8,12 @@
         "category":  "General",
         "versions":  [
                          {
-                             "version":  "1.2.0.0",
-                             "changelog":  "1.2.0.0: Genres merged across languages and spellings (GET /FinStream/Genres); genre picker shows one entry per genre with item counts; manual genre merges.",
+                             "version":  "1.2.1.0",
+                             "changelog":  "1.2.1.0: Browse category rows are no longer duplicated after a server restart.",
                              "targetAbi":  "10.11.11.0",
-                             "sourceUrl":  "https://YOUR_HOST/finstream-plugin-repo/FinStream_1.2.0.0.zip",
-                             "checksum":  "477a060560d0219b82113b4876abae7b",
-                             "timestamp":  "2026-10-01T14:01:58Z"
+                             "sourceUrl":  "https://YOUR_HOST/finstream-plugin-repo/FinStream_1.2.1.0.zip",
+                             "checksum":  "b8d43963ee71652b4f2797b2bcc256f7",
+                             "timestamp":  "2026-10-08T22:01:30Z"
                          }
                      ]
     }

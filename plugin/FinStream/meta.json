@@ -1,14 +1,14 @@
 ﻿{
     "category":  "General",
-    "changelog":  "1.2.0.0: Genres merged across languages and spellings (GET /FinStream/Genres); genre picker shows one entry per genre with item counts; manual genre merges.",
+    "changelog":  "1.2.1.0: Browse category rows are no longer duplicated after a server restart.",
     "description":  "Admin-only browse layout and server-side TMDB Top 10 for FinStream clients.",
     "guid":  "a7c3e8f1-4b2d-4e9a-9c1f-8d6e5a4b3c2d",
     "name":  "FinStream",
     "overview":  "Server-side browse layout and Top 10 for FinStream",
     "owner":  "finstream",
     "targetAbi":  "10.11.11.0",
-    "timestamp":  "2026-10-01T14:01:58.5082695Z",
-    "version":  "1.2.0.0",
+    "timestamp":  "2026-10-08T22:01:30.5163711Z",
+    "version":  "1.2.1.0",
     "status":  "Active",
     "autoUpdate":  false,
     "assemblies":  [

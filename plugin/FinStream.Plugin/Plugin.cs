@@ -12,7 +12,7 @@ namespace Jellyfin.Plugin.FinStream;
 /// <summary>
 /// FinStream companion plugin — admin-managed browse layout for FinStream clients.
 /// </summary>
-public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
+public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages, IHasPluginConfiguration
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="Plugin"/> class.
@@ -35,6 +35,23 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     /// Gets the current plugin instance.
     /// </summary>
     public static Plugin? Instance { get; private set; }
+
+    /// <summary>
+    /// Gets the configuration, collapsing slot lists that a restart duplicated.
+    /// Does not write the XML file; the next Save from the plugin page persists the repair.
+    /// </summary>
+    public new PluginConfiguration Configuration
+    {
+        get
+        {
+            var config = base.Configuration;
+            config.CollapseRepeatedSlotCopies();
+            return config;
+        }
+    }
+
+    /// <inheritdoc />
+    BasePluginConfiguration IHasPluginConfiguration.Configuration => Configuration;
 
     /// <inheritdoc />
     public IEnumerable<PluginPageInfo> GetPages()
