@@ -44,6 +44,7 @@ import com.finstream.android.core.viewmodel.CatalogType
 import com.finstream.android.core.viewmodel.SplashDestination
 import com.finstream.shared.model.DetailNavigationTarget
 import com.finstream.shared.repository.AuthRepository
+import com.finstream.shared.repository.LibraryRepository
 import org.koin.compose.koinInject
 
 private const val TABLET_SMALLEST_WIDTH_DP = 600
@@ -61,6 +62,7 @@ fun FinStreamNavHost(
         mutableStateOf<com.finstream.android.core.deeplink.FinStreamDeepLinks.Target?>(null)
     }
     val authRepository: AuthRepository = koinInject()
+    val libraryRepository: LibraryRepository = koinInject()
     val session by authRepository.session.collectAsState()
     val configuration = LocalConfiguration.current
     val useLargeTiles = configuration.smallestScreenWidthDp >= TABLET_SMALLEST_WIDTH_DP
@@ -368,7 +370,7 @@ fun FinStreamNavHost(
                 startTicks = startTicks,
                 onBack = {
                     com.finstream.android.core.pip.PhonePipSession.active = false
-                    contentReloadKey++
+                    libraryRepository.requestPlaybackProgressRefresh(itemId)
                     navController.popBackStack()
                 },
                 useTvLayout = true,

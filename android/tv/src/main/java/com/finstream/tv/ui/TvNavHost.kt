@@ -40,6 +40,7 @@ import com.finstream.android.core.viewmodel.SplashDestination
 import com.finstream.shared.model.PlaystateCommand
 import com.finstream.shared.model.RemotePlaybackCommand
 import com.finstream.shared.repository.AuthRepository
+import com.finstream.shared.repository.LibraryRepository
 import com.finstream.shared.session.JellyfinWebSocketSession
 import com.finstream.shared.settings.AppSettingsStorage
 import com.finstream.shared.settings.StoredPlaybackSettings
@@ -87,6 +88,7 @@ fun TvNavHost(
             }
             val coroutineScope = rememberCoroutineScope()
             val authRepository: AuthRepository = koinInject()
+            val libraryRepository: LibraryRepository = koinInject()
             val tvHomeScreenBridge: TvHomeScreenBridge = koinInject()
             val webSocketSession: JellyfinWebSocketSession = koinInject()
             val remotePlayerBridge: RemotePlayerBridge = koinInject()
@@ -145,7 +147,7 @@ fun TvNavHost(
                     val removed = backStack.last()
                     backStack.removeAt(backStack.lastIndex)
                     if (removed is TvScreen.Player) {
-                        contentReloadKey++
+                        libraryRepository.requestPlaybackProgressRefresh(removed.itemId)
                         if (backStack.lastOrNull() is TvScreen.Detail) {
                             detailPlaybackRefreshKey++
                         }

@@ -7,6 +7,7 @@ import com.finstream.shared.model.HomeScreenData
 import com.finstream.shared.repository.LibraryRepository
 import com.finstream.shared.presentation.FavoriteChange
 import com.finstream.shared.presentation.patchHomeScreenDataForFavoriteChange
+import com.finstream.shared.presentation.patchHomeScreenDataForPlayback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +32,7 @@ private fun HomeScreenData.hasBrowsableContent(): Boolean =
 private data class CachedSection(
     val data: HomeScreenData,
     val loadedAtMillis: Long,
+    val fetchedFromNetwork: Boolean = false,
 )
 
 class BrowseController(
@@ -60,6 +62,14 @@ class BrowseController(
         scope.launch {
             libraryRepository.favoriteChanges.collect { change ->
                 applyFavoriteChange(change)
+            }
+        }
+        scope.launch {
+            libraryRepository.playbackProgressRefresh.collect { playedItemId ->
+                val snapshot = runCatching {
+                    libraryRepository.loadPlaybackProgressSnapshot(playedItemId)
+                }.getOrNull() ?: return@collect
+                applyPlaybackProgress(snapshot)
             }
         }
     }
@@ -96,8 +106,8 @@ class BrowseController(
         val cached = sectionCache[section]
         if (cached != null) {
             _uiState.value = HomeUiState(isLoading = false, data = cached.data)
-            if (isStale(cached)) {
-                refreshInBackground(section)
+            if (!cached.fetchedFromNetwork) {
+                refreshOnce(section)
             }
             if (section == BrowseSection.Home) {
                 // Warm Home already painted — safe to prefetch siblings.
@@ -132,7 +142,7 @@ class BrowseController(
                 } else {
                     _uiState.value = HomeUiState(isLoading = true)
                 }
-                fetchSection(section, updateUi = true)
+                fetchSection(section)
             } catch (error: Exception) {
                 applyFetchFailure(section, updateUi = true, error)
             }
@@ -158,14 +168,13 @@ class BrowseController(
         if (networkPrefetchStarted) return
         networkPrefetchStarted = true
         for (section in PREFETCH_SECTIONS) {
-            val cached = sectionCache[section]
-            if (cached != null && !isStale(cached)) continue
+            if (sectionCache[section]?.fetchedFromNetwork == true) continue
             if (section in refreshingSections) continue
             refreshingSections.add(section)
             scope.launch {
                 networkPrefetchSemaphore.withPermit {
                     try {
-                        fetchSection(section, updateUi = false)
+                        fetchSection(section)
                     } catch (_: Exception) {
                     } finally {
                         refreshingSections.remove(section)
@@ -187,18 +196,16 @@ class BrowseController(
         return cache.getMany(userId, sections).filterValues { !isDiskStale(it) }
     }
 
-    private fun isStale(cached: CachedSection): Boolean =
-        currentTimeMillis() - cached.loadedAtMillis > CACHE_TTL_MS
-
     private fun isDiskStale(snapshot: CachedBrowseSnapshot): Boolean =
         currentTimeMillis() - snapshot.savedAtMillis > DISK_CACHE_TTL_MS
 
-    private fun refreshInBackground(section: BrowseSection) {
+    private fun refreshOnce(section: BrowseSection) {
+        if (sectionCache[section]?.fetchedFromNetwork == true) return
         if (section in refreshingSections) return
         refreshingSections.add(section)
         scope.launch {
             try {
-                fetchSection(section, updateUi = activeSection == section)
+                fetchSection(section)
             } catch (error: Exception) {
                 applyFetchFailure(section, activeSection == section, error)
             } finally {
@@ -207,7 +214,7 @@ class BrowseController(
         }
     }
 
-    private suspend fun fetchSection(section: BrowseSection, updateUi: Boolean) {
+    private suspend fun fetchSection(section: BrowseSection) {
         val gen = generation
         val loadedAt = currentTimeMillis()
         runCatching {
@@ -219,19 +226,19 @@ class BrowseController(
                         existingUi != null &&
                         existingUi.hasBrowsableContent()
                 if (!skipShellOverWarm) {
-                    sectionCache[section] = CachedSection(partial, loadedAt)
+                    sectionCache[section] = CachedSection(partial, loadedAt, fetchedFromNetwork = true)
                 }
                 // Prefetch siblings only after Home finishes (see onSuccess) — avoids tripling Polish/Genre load.
-                if (updateUi && activeSection == section && !skipShellOverWarm) {
+                if (activeSection == section && !skipShellOverWarm) {
                     // Shells + per-row fills paint immediately (stable LazyColumn keys by row.id).
                     _uiState.value = browseUiStateAfterPartial(partial)
                 }
             }
         }.onSuccess { data ->
             if (gen != generation) return@onSuccess
-            sectionCache[section] = CachedSection(data, loadedAt)
+            sectionCache[section] = CachedSection(data, loadedAt, fetchedFromNetwork = true)
             persistDiskSnapshot(section, data, loadedAt)
-            if (updateUi && activeSection == section) {
+            if (activeSection == section) {
                 _uiState.value = HomeUiState(isLoading = false, data = data, isRefreshing = false)
             }
             if (section == BrowseSection.Home) {
@@ -239,7 +246,7 @@ class BrowseController(
             }
         }.onFailure { error ->
             if (gen != generation) return@onFailure
-            applyFetchFailure(section, updateUi, error)
+            applyFetchFailure(section, activeSection == section, error)
             if (section == BrowseSection.Home) {
                 // Still warm siblings even if Home fails after disk hydrate.
                 startNetworkPrefetchAfterHomeTier1()
@@ -290,6 +297,28 @@ class BrowseController(
         }
     }
 
+    private fun applyPlaybackProgress(snapshot: PlaybackProgressSnapshot) {
+        for (section in sectionCache.keys.toList()) {
+            val cached = sectionCache[section] ?: continue
+            val continueWatching = when (section) {
+                BrowseSection.Home -> snapshot.homeContinueWatching
+                BrowseSection.Movies -> snapshot.moviesContinueWatching
+                BrowseSection.Series -> snapshot.seriesContinueWatching
+                else -> null
+            }
+            val patched = patchHomeScreenDataForPlayback(
+                cached.data,
+                continueWatching,
+                snapshot.progressById,
+            )
+            if (patched == cached.data) continue
+            sectionCache[section] = cached.copy(data = patched)
+            if (activeSection == section) {
+                _uiState.value = _uiState.value.copy(data = patched, isLoading = false, isRefreshing = false)
+            }
+        }
+    }
+
     private fun applyFavoriteChange(change: FavoriteChange) {
         listOf(BrowseSection.Home, BrowseSection.MyList).forEach { section ->
             val cached = sectionCache[section] ?: return@forEach
@@ -303,7 +332,6 @@ class BrowseController(
     }
 
     private companion object {
-        const val CACHE_TTL_MS = 5 * 60 * 1000L
         const val DISK_CACHE_TTL_MS = 24 * 60 * 60 * 1000L
 
         val PREFETCH_SECTIONS = listOf(

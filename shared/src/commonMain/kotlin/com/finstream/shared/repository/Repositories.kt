@@ -69,6 +69,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import com.finstream.shared.presentation.FavoriteChange
+import com.finstream.shared.presentation.ItemPlaybackProgress
+import com.finstream.shared.presentation.PlaybackProgressSnapshot
 
 private enum class ResumeFilter {
     All,
@@ -131,6 +133,54 @@ class LibraryRepository(
 ) {
     private val _favoriteChanges = MutableSharedFlow<FavoriteChange>(extraBufferCapacity = 8)
     val favoriteChanges: SharedFlow<FavoriteChange> = _favoriteChanges.asSharedFlow()
+
+    private val _playbackProgressRefresh = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val playbackProgressRefresh: SharedFlow<String> = _playbackProgressRefresh.asSharedFlow()
+
+    /** After playback is saved, refresh Continue Watching and tile progress without reloading rows. */
+    fun requestPlaybackProgressRefresh(playedItemId: String) {
+        if (playedItemId.isBlank()) return
+        invalidateHomeSharedSnapshot()
+        _playbackProgressRefresh.tryEmit(playedItemId)
+    }
+
+    suspend fun loadPlaybackProgressSnapshot(playedItemId: String): PlaybackProgressSnapshot? {
+        val session = sessionManager.currentSession() ?: return null
+        val resume = loadResumeItems(session)
+        val nextUp = runCatching {
+            apiClient.getNextUp(session).items.map { it.toMediaItem() }
+        }.getOrElse { emptyList() }
+        val played = playedItemId.takeIf { it.isNotBlank() }?.let { id ->
+            runCatching { apiClient.getItem(session, id).toMediaItem() }.getOrNull()
+        }
+        val seriesItem = played?.seriesId?.takeIf { it.isNotBlank() }?.let { seriesId ->
+            runCatching { apiClient.getItem(session, seriesId).toMediaItem() }.getOrNull()
+        }
+        val home = enrichEpisodeSeriesImages(session, mergeContinueWatching(resume, nextUp))
+        val movies = mergeContinueWatching(filterResume(resume, ResumeFilter.Movies), emptyList())
+        val series = enrichEpisodeSeriesImages(
+            session,
+            mergeContinueWatching(filterResume(resume, ResumeFilter.Series), nextUp),
+        )
+        val progressById = buildMap {
+            for (item in resume + nextUp + listOfNotNull(played, seriesItem)) {
+                put(
+                    item.id,
+                    ItemPlaybackProgress(
+                        playbackPositionTicks = item.playbackPositionTicks,
+                        playedPercentage = item.playedPercentage,
+                        played = item.played,
+                    ),
+                )
+            }
+        }
+        return PlaybackProgressSnapshot(
+            homeContinueWatching = home,
+            moviesContinueWatching = movies,
+            seriesContinueWatching = series,
+            progressById = progressById,
+        )
+    }
 
     private data class CachedHomeShared(
         val userId: String,
