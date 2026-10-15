@@ -13,8 +13,8 @@ android {
         applicationId = "com.finstream.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 516
-        versionName = "8.0.10-RC"
+        versionCode = 518
+        versionName = "8.0.12-RC"
 
         ndk {
             // libmpv ships every ABI; only the two ARM variants matter for phones and TV boxes.

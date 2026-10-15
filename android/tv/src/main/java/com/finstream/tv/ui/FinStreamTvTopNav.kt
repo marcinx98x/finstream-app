@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 
 import androidx.compose.foundation.layout.padding
 
@@ -99,6 +100,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 
 import androidx.compose.ui.unit.dp
 
@@ -973,31 +975,13 @@ private fun TopNavProfile(
         else -> FocusRequester.Cancel
     }
 
-    var suppressHeaderActivate by remember { mutableStateOf(false) }
-
     var pendingDownIntoMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(isProfileMenuVisible) {
-
-        if (isProfileMenuVisible) {
-
-            suppressHeaderActivate = true
-
-            withFrameNanos { }
-
-            if (pendingDownIntoMenu) {
-                pendingDownIntoMenu = false
-                runCatching { menuDownFocusTarget.requestFocus() }
-            } else {
-                runCatching { focusRequester.requestFocus() }
-            }
-
-            withFrameNanos { }
-
-            suppressHeaderActivate = false
-
-        }
-
+        if (!isProfileMenuVisible || !pendingDownIntoMenu) return@LaunchedEffect
+        pendingDownIntoMenu = false
+        withFrameNanos { }
+        runCatching { menuDownFocusTarget.requestFocus() }
     }
 
 
@@ -1038,150 +1022,134 @@ private fun TopNavProfile(
 
         ) {
 
-            if (isProfileMenuVisible) {
-
-                ProfileMenuHeaderRow(
-
-                    name = profileName,
-
-                    imageUrl = profileImageUrl,
-
-                    avatarSize = 32.dp * navScale,
-
-                    onClick = onSwitchProfileScreen,
-
-                    focusRequester = focusRequester,
-
-                    downFocusRequester = downFocusTarget,
-
-                    rightFocusRequester = rightFocusRequester,
-
-                    onNavigateRight = onNavigateToSearch,
-
-                    onFocusChanged = onFocusChanged,
-
-                    navScale = navScale,
-
-                    suppressActivate = suppressHeaderActivate,
-
-                    modifier = Modifier.fillMaxWidth(),
-
-                )
-
+            val menuRowInset = if (isProfileMenuVisible) profileMenuRowInset(navScale) else 0.dp
+            val rowInnerVerticalPadding =
+                if (isProfileMenuVisible) profileMenuRowInnerVerticalPadding(navScale) else 0.dp
+            val rowWidth = if (isProfileMenuVisible) {
+                profileMenuPanelWidth(navScale)
             } else {
-
-                Row(
-
-                    modifier = Modifier
-
-                        .focusRequester(focusRequester)
-
-                        .focusProperties {
-
-                            canFocus = isProfileMenuVisible || topNavOwnsFocus
-
-                            up = FocusRequester.Cancel
-
-                            left = FocusRequester.Cancel
-
-                            down = downFocusTarget
-
-                            right = rightFocusRequester ?: FocusRequester.Cancel
-
-                        }
-
-                        .onKeyEvent { event ->
-
-                            if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-
-                            when (event.key) {
-
-                                Key.DirectionDown -> {
-
-                                    if (!isProfileMenuVisible) {
-                                        // Open menu then land on first row — never leave bar to content.
-                                        pendingDownIntoMenu = true
-                                        onClick()
-                                    } else {
-                                        runCatching { downFocusTarget.requestFocus() }
-                                    }
-
-                                    true
-
+                (32.dp + 20.dp) * navScale
+            }
+            val pillShape = RoundedCornerShape(if (isProfileMenuVisible) 8.dp * navScale else 0.dp)
+            val nameFontSize = (13 * navScale).sp
+            val subtitleFontSize = (11 * navScale).sp
+            Row(
+                modifier = Modifier
+                    .width(rowWidth)
+                    .padding(
+                        horizontal = menuRowInset,
+                        vertical = if (isProfileMenuVisible) 2.dp * navScale else 0.dp,
+                    )
+                    .heightIn(min = if (isProfileMenuVisible) profileMenuHeaderRowHeight(navScale) else 0.dp)
+                    .clip(pillShape)
+                    .background(
+                        if (isProfileMenuVisible && isHeaderFocused) {
+                            FinStreamColors.NavTabFocusBackground
+                        } else {
+                            Color.Transparent
+                        },
+                    )
+                    .focusRequester(focusRequester)
+                    .focusProperties {
+                        canFocus = isProfileMenuVisible || topNavOwnsFocus
+                        up = FocusRequester.Cancel
+                        left = FocusRequester.Cancel
+                        down = downFocusTarget
+                        right = rightFocusRequester ?: FocusRequester.Cancel
+                    }
+                    .onKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        when (event.key) {
+                            Key.DirectionDown -> {
+                                if (!isProfileMenuVisible) {
+                                    // Open menu then land on first row — never leave bar to content.
+                                    pendingDownIntoMenu = true
+                                    onClick()
+                                } else {
+                                    runCatching { downFocusTarget.requestFocus() }
                                 }
-
-                                Key.DirectionRight -> {
-                                    if (onNavigateToSearch != null) {
-                                        return@onKeyEvent onNavigateToSearch()
-                                    }
-                                    val target = rightFocusRequester ?: return@onKeyEvent false
-                                    runCatching { target.requestFocus() }.getOrDefault(false)
-                                }
-
-                                Key.DirectionUp -> true
-
-                                else -> false
-
+                                true
                             }
-
+                            Key.DirectionRight -> {
+                                if (onNavigateToSearch != null) {
+                                    return@onKeyEvent onNavigateToSearch()
+                                }
+                                val target = rightFocusRequester ?: return@onKeyEvent false
+                                runCatching { target.requestFocus() }.getOrDefault(false)
+                            }
+                            Key.DirectionUp -> true
+                            else -> false
                         }
-
-                        .focusableClickable(
-
-                            onClick = onClick,
-
-                            interactionSource = interactionSource,
-
-                            onFocusChanged = onFocusChanged,
-
-                        ),
-
-                    verticalAlignment = Alignment.CenterVertically,
-
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
-
-                ) {
-
-                    FinStreamProfileAvatar(
-
-                        size = 32.dp * navScale,
-
-                        imageUrl = profileImageUrl,
-
-                        name = profileName,
-
-                        cornerRadius = 4.dp * navScale,
-
-                        showFocusBorder = isHeaderFocused,
-
-                        focusBorderWidth = 2.dp * navScale,
-
-                        focusBorderPadding = 2.dp * navScale,
-
-                        initialFontSize = (14 * navScale).sp,
-
-                        contentDescription = profileName,
-
+                    }
+                    .focusableClickable(
+                        onClick = {
+                            if (isProfileMenuVisible) {
+                                onSwitchProfileScreen()
+                            } else {
+                                onClick()
+                            }
+                        },
+                        interactionSource = interactionSource,
+                        onFocusChanged = onFocusChanged,
                     )
-
+                    .padding(
+                        horizontal = if (isProfileMenuVisible) 12.dp * navScale else 0.dp,
+                        vertical = rowInnerVerticalPadding,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(
+                    if (isProfileMenuVisible) 12.dp * navScale else 0.dp,
+                ),
+            ) {
+                FinStreamProfileAvatar(
+                    size = if (isProfileMenuVisible) {
+                        profileMenuRowIconSize(navScale)
+                    } else {
+                        32.dp * navScale
+                    },
+                    imageUrl = profileImageUrl,
+                    name = profileName,
+                    cornerRadius = 4.dp * navScale,
+                    showFocusBorder = isHeaderFocused && !isProfileMenuVisible,
+                    focusBorderWidth = 2.dp * navScale,
+                    focusBorderPadding = 2.dp * navScale,
+                    initialFontSize = (if (isProfileMenuVisible) 12 else 14).times(navScale).sp,
+                    contentDescription = profileName,
+                )
+                if (isProfileMenuVisible) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = profileName,
+                            color = FinStreamColors.TextPrimary,
+                            fontSize = nameFontSize,
+                            lineHeight = nameFontSize * 1.2f,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = S(Strings.StringKey.SWITCH_PROFILE),
+                            color = if (isHeaderFocused) {
+                                FinStreamColors.TextPrimary
+                            } else {
+                                FinStreamColors.TextSecondary
+                            },
+                            fontSize = subtitleFontSize,
+                            lineHeight = subtitleFontSize * 1.2f,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
                     Icon(
-
                         imageVector = Icons.Default.KeyboardArrowDown,
-
                         contentDescription = null,
-
                         tint = FinStreamColors.TextPrimary,
-
                         modifier = Modifier
-
                             .size(20.dp * navScale)
-
                             .padding(start = 2.dp * navScale),
-
                     )
-
                 }
-
             }
 
             if (isProfileMenuVisible) {
