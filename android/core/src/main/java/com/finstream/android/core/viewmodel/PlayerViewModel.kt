@@ -22,7 +22,6 @@ import com.finstream.shared.model.sanitizeLaunchTicks
 import com.finstream.shared.model.resumePlaybackTicks
 import com.finstream.shared.repository.LibraryRepository
 import com.finstream.shared.repository.PlaybackRepository
-import com.finstream.shared.network.SessionUnauthorizedHandler
 import com.finstream.shared.settings.AppSettingsStorage
 import com.finstream.android.core.homescreen.TvHomeScreenBridge
 import com.finstream.android.core.download.DownloadRepository
@@ -1181,12 +1180,6 @@ class PlayerViewModel(
         reconnectResumeReady = false
         Log.w(TAG, "playback failed kind=${failure.kind} http=${failure.httpStatus} url=${redactedStreamUrl()}")
 
-        if (failure.httpStatus == 401) {
-            cancelServerReconnect()
-            SessionUnauthorizedHandler.notifyUnauthorized()
-            return
-        }
-
         when (failure.kind) {
             PlaybackFailureKind.Server -> {
                 val status = failure.httpStatus
@@ -1202,13 +1195,13 @@ class PlayerViewModel(
             // Software decoding a stream that already overwhelmed the hardware decoder only
             // swaps a black screen for stutter, so ask the server to re-encode first.
             PlaybackFailureKind.DecoderOverload -> {
-                rememberUnsupportedCodec()
+                rememberUnsupportedCodec(failure)
                 if (startTranscodeFallback() || startMpvFallback()) return
                 exitAfterUnrecoverablePlayback()
             }
 
             PlaybackFailureKind.Decoder, PlaybackFailureKind.Other -> {
-                rememberUnsupportedCodec()
+                rememberUnsupportedCodec(failure)
                 if (startMpvFallback() || startTranscodeFallback()) return
                 exitAfterUnrecoverablePlayback()
             }
@@ -1320,7 +1313,8 @@ class PlayerViewModel(
      * the signature describes the source rather than what the decoder just choked on, and storing
      * it would blocklist a codec the device may well handle in other files.
      */
-    private fun rememberUnsupportedCodec() {
+    private fun rememberUnsupportedCodec(failure: PlaybackFailure) {
+        if (!failure.blocklistCodec) return
         if (forceVideoTranscodeActive || isLocalDownloadPlayback || isDirectStream) return
         if (_uiState.value.stream?.isTranscoded == true) return
         val signature = _uiState.value.stream?.videoSignature ?: return

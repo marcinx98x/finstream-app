@@ -5,6 +5,7 @@ import com.finstream.shared.model.PlaystateCommand
 import com.finstream.shared.model.RemotePlaybackCommand
 import com.finstream.shared.model.UserDto
 import com.finstream.shared.network.HttpClientProvider
+import com.finstream.shared.network.SkipActiveSessionExpiry
 import com.finstream.shared.network.createJson
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.header
@@ -176,6 +177,7 @@ class JellyfinWebSocketSession(
 
         httpClientProvider.client.webSocket(
             request = {
+                attributes.put(SkipActiveSessionExpiry, Unit)
                 url {
                     protocol = if (isSecure) URLProtocol.WSS else URLProtocol.WS
                     host = hostname
@@ -198,7 +200,12 @@ class JellyfinWebSocketSession(
             // TV once then loses it until app restart.
             coroutineScope {
                 suspend fun postCapabilities() {
-                    runCatching { apiClient.postFullCapabilities(session) }
+                    runCatching {
+                        apiClient.postFullCapabilities(
+                            session,
+                            expireSessionOnUnauthorized = false,
+                        )
+                    }
                         .onFailure {
                             println(
                                 "[FinStream] Capabilities/Full failed user=${session.user.id}: ${it.message}",

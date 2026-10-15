@@ -9,7 +9,14 @@ import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.util.AttributeKey
 import kotlinx.serialization.json.Json
+
+/**
+ * Cast shadow requests use another DeviceId on a saved profile token.
+ * A 401 there must not clear the profile that is actually signed in.
+ */
+internal val SkipActiveSessionExpiry: AttributeKey<Unit> = AttributeKey("SkipActiveSessionExpiry")
 
 expect fun createPlatformHttpClient(allowInsecureCertificates: Boolean): HttpClient
 
@@ -48,6 +55,7 @@ fun createHttpClient(allowInsecureCertificates: Boolean = false): HttpClient {
         HttpResponseValidator {
             validateResponse { response ->
                 if (response.status != HttpStatusCode.Unauthorized) return@validateResponse
+                if (response.call.attributes.contains(SkipActiveSessionExpiry)) return@validateResponse
                 val path = response.call.request.url.encodedPath
                 if (path.contains("AuthenticateByName", ignoreCase = true)) return@validateResponse
                 SessionUnauthorizedHandler.notifyUnauthorized()

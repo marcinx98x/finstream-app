@@ -29,4 +29,9 @@ data class PlaybackFailure(
     val message: String,
     /** Set only for [PlaybackFailureKind.Server], so the cause is visible without server logs. */
     val httpStatus: Int? = null,
+    /**
+     * False for a slow first frame. That timeout is not proof the codec is unsupported, and
+     * remembering it forces every later play onto a transcode URL.
+     */
+    val blocklistCodec: Boolean = true,
 )

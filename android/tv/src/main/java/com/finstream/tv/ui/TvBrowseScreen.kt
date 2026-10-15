@@ -83,7 +83,9 @@ fun TvBrowseScreen(
     homeScrollResetKey: Int = 0,
     suppressInitialContentFocus: Boolean = false,
     restoreFocusItemId: String? = null,
+    restoreFocusRowKey: String? = null,
     onRestoreFocusConsumed: () -> Unit = {},
+    onRememberBrowseOrigin: (rowKey: String, tileId: String) -> Unit = { _, _ -> },
     onContentFocused: () -> Unit = {},
     onBrowseFocusReleasedToNav: () -> Unit = {},
     viewModel: BrowseViewModel = koinViewModel(),
@@ -121,6 +123,7 @@ fun TvBrowseScreen(
         mutableStateOf(suppressInitialContentFocus)
     }
     var pendingRestoreItemId by remember(section, reloadKey, homeScrollResetKey) { mutableStateOf<String?>(null) }
+    var pendingRestoreRowKey by remember(section, reloadKey, homeScrollResetKey) { mutableStateOf<String?>(null) }
     val isHome = section == BrowseSection.Home
     val browseData = state.data
     val showHomeHero = isHome && !browseData?.heroCarouselItems.isNullOrEmpty()
@@ -129,10 +132,26 @@ fun TvBrowseScreen(
     val browseTopOffsetPx = with(density) {
         FinStreamDimens.NavTopBarHeight.roundToPx()
     }
+    // Id z momentu wejścia na listę. Skasowanie po udanym powrocie nie może
+    // znowu przewinąć na górę (to nie jest klucz efektów poniżej).
+    val restoreFocusItemIdOnEnter = remember(section, reloadKey, homeScrollResetKey) {
+        restoreFocusItemId
+    }
+    val restoreFocusRowKeyOnEnter = remember(section, reloadKey, homeScrollResetKey) {
+        restoreFocusRowKey
+    }
+    // Domyślny fokus TV ląduje na ostatnim widocznym wierszu. Dopóki nie wrócimy
+    // na zapamiętany rząd, ten wiersz nie może stać się aktywnym.
+    var blockStrayBrowseRowFocus by remember(section, reloadKey, homeScrollResetKey) {
+        mutableStateOf(restoreFocusItemId != null || restoreFocusRowKey != null)
+    }
 
     LaunchedEffect(section, reloadKey) {
         viewModel.onReloadKey(reloadKey)
         viewModel.load(section)
+        // Powrót z filmu/serialu/odcinka: grupy są już w pamięci, więc reset po
+        // scrollToItem zdążyłby skasować wiersz ustawiony przez restore.
+        if (restoreFocusItemIdOnEnter != null) return@LaunchedEffect
         listState.scrollToItem(0, scrollOffset = 0)
         focusedRowKey = null
         focusedBrowseItemId = null
@@ -141,8 +160,11 @@ fun TvBrowseScreen(
     }
 
     // After Home hero is inserted (or Home reset), pin list to banner — do not steal focus.
+    // Przy powrocie na kafelek ten efekt wstaje ponownie, gdy baner dojdzie; id z wejścia
+    // zostaje, więc nie zrzuca listy na górę po skasowaniu restoreFocusItemId.
     LaunchedEffect(section, reloadKey, homeScrollResetKey, showHomeHero) {
         if (section != BrowseSection.Home) return@LaunchedEffect
+        if (restoreFocusItemIdOnEnter != null) return@LaunchedEffect
         listState.scrollToItem(0, scrollOffset = 0)
     }
 
@@ -183,39 +205,56 @@ fun TvBrowseScreen(
             return@LaunchedEffect
         }
         initialBrowseFocusApplied = true
-        if (userHasNavigatedBrowse || focusedBrowseLazyIndex > 0) {
-            return@LaunchedEffect
-        }
-        // Restore focus after Detail/Player (#4).
-        val restoreId = restoreFocusItemId
-        if (restoreId != null) {
-            val heroIndex = data.heroCarouselItems.indexOfFirst { it.id == restoreId }
-            if (section == BrowseSection.Home && heroIndex >= 0) {
-                focusedRowKey = BROWSE_HERO_ROW_KEY
-                focusedBrowseLazyIndex = 0
-                focusedBrowseItemId = restoreId
-                browseFocusReleasedToNav = false
-                previewController?.setFocusedBrowseItem(
-                    viewModel.toFocusedBrowseHero(data.heroCarouselItems[heroIndex]),
-                )
-                listState.scrollToItem(0, scrollOffset = 0)
-                pendingRestoreItemId = restoreId
-                onRestoreFocusConsumed()
-                return@LaunchedEffect
+        // Restore before the "already navigated" bail-out. A stray focus on the
+        // bottom visible row used to set the index and skip this entirely.
+        val restoreId = restoreFocusItemIdOnEnter
+        val restoreRowKey = restoreFocusRowKeyOnEnter
+        if (restoreId != null || restoreRowKey != null) {
+            val restoringHero = restoreRowKey == BROWSE_HERO_ROW_KEY ||
+                (restoreRowKey == null &&
+                    section == BrowseSection.Home &&
+                    restoreId != null &&
+                    data.heroCarouselItems.any { it.id == restoreId })
+            if (restoringHero) {
+                val heroItem = data.heroCarouselItems.firstOrNull { it.id == restoreId }
+                    ?: data.heroCarouselItems.firstOrNull()
+                if (heroItem != null) {
+                    focusedRowKey = BROWSE_HERO_ROW_KEY
+                    focusedBrowseLazyIndex = 0
+                    focusedBrowseItemId = heroItem.id
+                    browseFocusReleasedToNav = false
+                    previewController?.setFocusedBrowseItem(viewModel.toFocusedBrowseHero(heroItem))
+                    listState.scrollToItem(0, scrollOffset = 0)
+                    pendingRestoreRowKey = BROWSE_HERO_ROW_KEY
+                    pendingRestoreItemId = heroItem.id
+                    onRestoreFocusConsumed()
+                    return@LaunchedEffect
+                }
             }
-            val restoreRow = data.rows.firstOrNull { row -> row.items.any { it.id == restoreId } }
+            val restoreRow = data.rows.firstOrNull { row ->
+                row.items.isNotEmpty() && row.id == restoreRowKey
+            } ?: data.rows.firstOrNull { row ->
+                restoreId != null && row.items.any { it.id == restoreId }
+            }
             if (restoreRow != null) {
-                val restoreItem = restoreRow.items.first { it.id == restoreId }
+                val restoreItem = restoreRow.items.firstOrNull { it.id == restoreId }
+                    ?: restoreRow.items.first()
                 focusedRowKey = restoreRow.id
-                focusedBrowseItemId = restoreId
+                focusedBrowseItemId = restoreItem.id
                 userHasNavigatedBrowse = true
                 browseFocusReleasedToNav = false
                 previewController?.setFocusedBrowseItem(viewModel.toFocusedBrowseHero(restoreItem))
-                pendingRestoreItemId = restoreId
+                pendingRestoreRowKey = restoreRow.id
+                pendingRestoreItemId = restoreItem.id
                 onRestoreFocusConsumed()
                 return@LaunchedEffect
             }
+            blockStrayBrowseRowFocus = false
             onRestoreFocusConsumed()
+        }
+        if (userHasNavigatedBrowse || focusedBrowseLazyIndex > 0) {
+            blockStrayBrowseRowFocus = false
+            return@LaunchedEffect
         }
         listState.scrollToItem(0, scrollOffset = 0)
         // Top nav owns focus (e.g. Search → Home / L/R tab switch): warm preview only.
@@ -466,9 +505,9 @@ fun TvBrowseScreen(
                         focusedBrowseLazyIndex = lazyRowIndex
                     }
 
-                    fun requestFocusOnBrowseRow(lazyRowIndex: Int, withRetry: Boolean = false) {
+                    fun requestFocusOnBrowseRow(lazyRowIndex: Int, withRetry: Boolean = false): Boolean {
                         // Nav owns the bar until Down/OK — never steal focus back to browse.
-                        if (browseFocusReleasedToNav) return
+                        if (browseFocusReleasedToNav) return false
                         if (showHomeHero && lazyRowIndex == 0) {
                             val ok = runCatching { focusTargets.contentEntry.requestFocus() }.getOrDefault(false)
                             if (!ok && withRetry) {
@@ -484,17 +523,17 @@ fun TvBrowseScreen(
                                     }
                                 }
                             }
-                            return
+                            return ok
                         }
                         val rowIndex = rowLazyIndices.indexOfFirst { it == lazyRowIndex }
-                        if (rowIndex < 0) return
-                        val row = displayRows.getOrNull(rowIndex) ?: return
+                        if (rowIndex < 0) return false
+                        val row = displayRows.getOrNull(rowIndex) ?: return false
                         // Requester wiersza jest podpiety pod aktualny lead (nie zawsze tile 0),
                         // wiec restore po partialu wraca na grajacy kafelek.
                         val requester = firstTileRequesterFor(
                             rowId = row.id,
                             isFirstContentRow = rowIndex == firstContentRowIndex,
-                        ) ?: return
+                        ) ?: return false
                         val ok = runCatching { requester.requestFocus() }.getOrDefault(false)
                         if (!ok && withRetry) {
                             browseScrollScope.launch {
@@ -507,6 +546,7 @@ fun TvBrowseScreen(
                                 }
                             }
                         }
+                        return ok
                     }
 
                     SideEffect {
@@ -546,31 +586,55 @@ fun TvBrowseScreen(
                         }
                     }
 
-                    LaunchedEffect(pendingRestoreItemId, displayRows, showHomeHero) {
+                    LaunchedEffect(pendingRestoreItemId, pendingRestoreRowKey, displayRows, showHomeHero) {
                         val restoreId = pendingRestoreItemId ?: return@LaunchedEffect
-                        if (showHomeHero && data.heroCarouselItems.any { it.id == restoreId }) {
-                            focusedBrowseLazyIndex = 0
-                            delay(80)
-                            requestFocusOnBrowseRow(0)
+                        val rowKey = pendingRestoreRowKey
+                        suspend fun finishRestore() {
                             pendingRestoreItemId = null
+                            pendingRestoreRowKey = null
+                            blockStrayBrowseRowFocus = false
+                        }
+                        if (rowKey == BROWSE_HERO_ROW_KEY ||
+                            (rowKey == null &&
+                                showHomeHero &&
+                                data.heroCarouselItems.any { it.id == restoreId })
+                        ) {
+                            focusedBrowseLazyIndex = 0
+                            listState.scrollToItem(0, scrollOffset = 0)
+                            for (attempt in 0 until 12) {
+                                if (requestFocusOnBrowseRow(0)) break
+                                withFrameNanos { }
+                            }
+                            finishRestore()
                             return@LaunchedEffect
                         }
-                        val rowIndex = displayRows.indexOfFirst { row ->
-                            row.items.any { it.id == restoreId }
+                        val keyedRowIndex = if (rowKey != null) {
+                            displayRows.indexOfFirst { it.id == rowKey && it.items.isNotEmpty() }
+                        } else {
+                            -1
+                        }
+                        val rowIndex = if (keyedRowIndex >= 0) {
+                            keyedRowIndex
+                        } else {
+                            displayRows.indexOfFirst { row ->
+                                row.items.any { it.id == restoreId }
+                            }
                         }
                         if (rowIndex < 0) {
-                            pendingRestoreItemId = null
+                            finishRestore()
                             return@LaunchedEffect
                         }
                         val lazyIndex = rowLazyIndices.getOrNull(rowIndex) ?: run {
-                            pendingRestoreItemId = null
+                            finishRestore()
                             return@LaunchedEffect
                         }
                         focusedBrowseLazyIndex = lazyIndex
                         listState.scrollToItem(lazyIndex.coerceAtLeast(0), scrollOffset = 0)
-                        delay(80)
-                        requestFocusOnBrowseRow(lazyIndex)
-                        pendingRestoreItemId = null
+                        for (attempt in 0 until 12) {
+                            if (requestFocusOnBrowseRow(lazyIndex)) break
+                            withFrameNanos { }
+                        }
+                        finishRestore()
                     }
 
                     // Podpis tylko aktywnego rzędu — dopisanie gatunków poniżej NIE odpala restore.
@@ -758,10 +822,17 @@ fun TvBrowseScreen(
                                     viewModel = viewModel,
                                     newEpisodeSeriesIds = newEpisodeSeriesIds,
                                     onPlay = { item ->
+                                        onRememberBrowseOrigin(BROWSE_HERO_ROW_KEY, item.id)
                                         onPlayClick(item.id, item.resumePlaybackTicks())
                                     },
-                                    onInfo = { item -> onItemClick(item.resolveDetailNavigationTarget()) },
-                                    onTileClick = { item -> onItemClick(item.resolveDetailNavigationTarget()) },
+                                    onInfo = { item ->
+                                        onRememberBrowseOrigin(BROWSE_HERO_ROW_KEY, item.id)
+                                        onItemClick(item.resolveDetailNavigationTarget())
+                                    },
+                                    onTileClick = { item ->
+                                        onRememberBrowseOrigin(BROWSE_HERO_ROW_KEY, item.id)
+                                        onItemClick(item.resolveDetailNavigationTarget())
+                                    },
                                     panelFocusRequester = focusTargets.contentEntry,
                                     heroPlayFocusRequester = heroPlayFocusRequester,
                                     heroInfoFocusRequester = heroInfoFocusRequester,
@@ -776,7 +847,7 @@ fun TvBrowseScreen(
                                         ?: focusTargets.contentEntry,
                                     onContentFocused = onContentFocused,
                                     onHeroZoneFocused = { focused ->
-                                        if (focused && showHomeHero) {
+                                        if (!blockStrayBrowseRowFocus && focused && showHomeHero) {
                                             activateBrowseRow(0)
                                         }
                                     },
@@ -818,12 +889,14 @@ fun TvBrowseScreen(
                             }
                             val lazyRowIndex = rowLazyIndices[rowIndex] ?: return@itemsIndexed
                             val onRowFocused = {
-                                activateBrowseRow(lazyRowIndex)
-                                if (lazyRowIndex == 0 && !showHomeHero) {
-                                    browseScrollScope.launch {
-                                        listState.animateScrollToTopAlignedRow(0, browseTopOffsetPx)
-                                        delay(300L)
-                                        listState.animateScrollToTopAlignedRow(0, browseTopOffsetPx)
+                                if (!blockStrayBrowseRowFocus) {
+                                    activateBrowseRow(lazyRowIndex)
+                                    if (lazyRowIndex == 0 && !showHomeHero) {
+                                        browseScrollScope.launch {
+                                            listState.animateScrollToTopAlignedRow(0, browseTopOffsetPx)
+                                            delay(300L)
+                                            listState.animateScrollToTopAlignedRow(0, browseTopOffsetPx)
+                                        }
                                     }
                                 }
                             }
@@ -876,7 +949,9 @@ fun TvBrowseScreen(
                             val rowVerticalEntryKey = rowVerticalEntryKeys[row.id] ?: 0
                             val leadBringIntoViewRequester = leadBringIntoViewRequesterFor(row.id)
                             val onFocusedItemChanged: (String) -> Unit = { itemId ->
-                                focusedBrowseItemId = itemId
+                                if (!blockStrayBrowseRowFocus) {
+                                    focusedBrowseItemId = itemId
+                                }
                             }
                             val isActiveRow = lazyRowIndex == activeLazyIndex
                             val showExpandedLead =
@@ -913,6 +988,7 @@ fun TvBrowseScreen(
                                     timeLeftLine = viewModel::continueWatchingTimeLeft,
                                     progressFor = viewModel::progressFor,
                                     onItemClick = { item ->
+                                        onRememberBrowseOrigin(row.id, item.id)
                                         onPlayClick(item.id, item.resumePlaybackTicks())
                                     },
                                     resolveTrailer = viewModel::resolveTrailer,
@@ -951,7 +1027,10 @@ fun TvBrowseScreen(
                                     metadataParts = viewModel::browseTileMetadataParts,
                                     progressFor = viewModel::progressFor,
                                     resolveTrailer = viewModel::resolveTrailer,
-                                    onItemClick = { item -> onItemClick(item.resolveDetailNavigationTarget()) },
+                                    onItemClick = { item ->
+                                        onRememberBrowseOrigin(row.id, item.id)
+                                        onItemClick(item.resolveDetailNavigationTarget())
+                                    },
                                     onViewAllClick = catalogType?.let { type -> { onViewAllCatalog(type) } },
                                     firstItemFocusRequester = firstItemFocusRequester,
                                     onRowFocused = onRowFocused,

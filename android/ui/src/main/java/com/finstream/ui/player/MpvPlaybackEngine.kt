@@ -73,6 +73,7 @@ class MpvPlaybackEngine(
         val url: String,
         val startPositionMs: Long,
         val subtitleVttUrl: String?,
+        val authorizationHeader: String?,
     )
 
     private val loadTimeout = Runnable {
@@ -176,7 +177,12 @@ class MpvPlaybackEngine(
         }
     }
 
-    override fun load(url: String, startPositionMs: Long, subtitleVttUrl: String?) {
+    override fun load(
+        url: String,
+        startPositionMs: Long,
+        subtitleVttUrl: String?,
+        authorizationHeader: String?,
+    ) {
         fileLoaded = false
         failureReported = false
         lastStreamError = null
@@ -186,7 +192,7 @@ class MpvPlaybackEngine(
         totalDurationMs = 0L
         cachedUntilMs = 0L
 
-        val request = PendingLoad(url, startPositionMs, subtitleVttUrl)
+        val request = PendingLoad(url, startPositionMs, subtitleVttUrl, authorizationHeader)
         pendingLoad = request
         mainHandler.removeCallbacks(loadTimeout)
         mainHandler.postDelayed(loadTimeout, LOAD_TIMEOUT_MS)
@@ -204,6 +210,14 @@ class MpvPlaybackEngine(
         runCatching {
             val startSeconds = request.startPositionMs / 1000.0
             instance.setOptionString("start", if (startSeconds > 0) startSeconds.toString() else "0")
+            val header = request.authorizationHeader
+            if (header.isNullOrBlank()) {
+                instance.setPropertyString("http-header-fields", "")
+            } else {
+                // mpv splits this list on commas, and the Jellyfin header contains them.
+                val escaped = header.replace("\\", "\\\\").replace(",", "\\,")
+                instance.setPropertyString("http-header-fields", "Authorization: $escaped")
+            }
             instance.command(arrayOf("loadfile", request.url))
         }.onFailure {
             Log.e(TAG, "loadfile failed", it)

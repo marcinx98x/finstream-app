@@ -18,7 +18,12 @@ interface PlaybackEngine {
     /** Adds the backend's video view to [container]. The container is emptied first. */
     fun attach(container: ViewGroup)
 
-    fun load(url: String, startPositionMs: Long, subtitleVttUrl: String?)
+    fun load(
+        url: String,
+        startPositionMs: Long,
+        subtitleVttUrl: String?,
+        authorizationHeader: String? = null,
+    )
 
     fun play()
 

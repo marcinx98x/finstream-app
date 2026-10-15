@@ -17,6 +17,7 @@ import com.finstream.shared.model.TrailerSearchInfo
 import com.finstream.shared.model.BaseItemDto
 import com.finstream.shared.model.UserDto
 import com.finstream.shared.model.UserPolicy
+import com.finstream.shared.network.SkipActiveSessionExpiry
 import com.finstream.shared.session.ServerSession
 import com.finstream.shared.settings.FinStreamClientConfig
 import com.finstream.shared.settings.FinStreamGenreCatalogResponse
@@ -34,6 +35,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -51,6 +53,9 @@ class JellyfinApiClient(
 
     private fun escapeHeaderValue(value: String): String =
         value.replace("\"", "")
+
+    private fun encodedAccessToken(session: ServerSession): String =
+        session.accessToken.encodeURLParameter()
 
     fun buildAuthorizationHeader(session: ServerSession): String {
         val clientName = escapeHeaderValue(session.clientName)
@@ -642,9 +647,13 @@ class JellyfinApiClient(
         session: ServerSession,
         capabilities: com.finstream.shared.model.ClientCapabilitiesDto =
             com.finstream.shared.model.ClientCapabilitiesDto(),
+        expireSessionOnUnauthorized: Boolean = true,
     ) {
         httpClient.post("${session.serverUrl}/Sessions/Capabilities/Full") {
             header("Authorization", buildAuthorizationHeader(session))
+            if (!expireSessionOnUnauthorized) {
+                attributes.put(SkipActiveSessionExpiry, Unit)
+            }
             contentType(ContentType.Application.Json)
             setBody(capabilities)
         }
@@ -763,12 +772,13 @@ class JellyfinApiClient(
         append("/stream?")
         append("Static=true&")
         append("MediaSourceId=$mediaSourceId&")
+        append("DeviceId=${session.deviceId}&")
         playSessionId?.let { append("PlaySessionId=$it&") }
         if (startPositionTicks > 0) append("StartTimeTicks=$startPositionTicks&")
         audioStreamIndex?.let { append("AudioStreamIndex=$it&") }
         subtitleStreamIndex?.let { append("SubtitleStreamIndex=$it&") }
         container?.let { append("Container=$it&") }
-        append("api_key=${session.accessToken}")
+        append("api_key=${encodedAccessToken(session)}")
     }
 
     fun buildHlsUrl(
@@ -818,7 +828,7 @@ class JellyfinApiClient(
         videoBitrate?.let { append("VideoBitrate=$it&") }
         append("MaxStreamingBitrate=$maxStreamingBitrate&")
         append("EnableAdaptiveBitrateStreaming=$enableAdaptiveBitrateStreaming&")
-        append("api_key=${session.accessToken}")
+        append("api_key=${encodedAccessToken(session)}")
     }
 
     fun buildTranscodedStreamUrl(
@@ -854,7 +864,7 @@ class JellyfinApiClient(
         append("Context=Streaming&")
         append("TranscodingMaxAudioChannels=2&")
         if (breakOnNonKeyFrames) append("BreakOnNonKeyFrames=true&")
-        append("api_key=${session.accessToken}")
+        append("api_key=${encodedAccessToken(session)}")
     }
 
     fun buildSubtitleUrl(
@@ -871,7 +881,7 @@ class JellyfinApiClient(
         append("/Subtitles/")
         append(streamIndex)
         append("/Stream.vtt?api_key=")
-        append(session.accessToken)
+        append(encodedAccessToken(session))
     }
 
     fun buildTrickplayTileUrl(
@@ -891,7 +901,7 @@ class JellyfinApiClient(
         append(".jpg?MediaSourceId=")
         append(mediaSourceId)
         append("&api_key=")
-        append(session.accessToken)
+        append(encodedAccessToken(session))
     }
 
     /** Returns true when the FinStream Jellyfin plugin responds to Ping. */

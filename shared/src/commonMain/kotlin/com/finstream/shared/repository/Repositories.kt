@@ -2657,6 +2657,7 @@ class PlaybackRepository(
                 trailerStrategy = activeTrailerStrategy,
                 playbackInfoRetried = playbackInfoRetried,
                 videoSignature = videoSignature,
+                authorizationHeader = apiClient.buildAuthorizationHeader(session),
             ),
             mediaSource = mediaSource,
             audioTracks = audioTracks,

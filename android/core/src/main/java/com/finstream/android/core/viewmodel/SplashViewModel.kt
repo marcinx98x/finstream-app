@@ -28,6 +28,15 @@ class SplashViewModel(
 
     init {
         viewModelScope.launch {
+            // Aktywność TV potrafi wstać od nowa w trakcie odtwarzania. Sesja jest wtedy
+            // nadal w pamięci — wylogowanie zrzuciłoby użytkownika na „Kto ogląda”.
+            if (authRepository.session.value != null) {
+                _uiState.value = SplashUiState(
+                    isLoading = false,
+                    destination = SplashDestination.Home,
+                )
+                return@launch
+            }
             val profiles = authRepository.getSavedProfiles()
             if (preferRestoreSession && profiles.isNotEmpty()) {
                 val session = authRepository.restoreLastSession()

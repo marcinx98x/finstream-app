@@ -1058,8 +1058,6 @@ private fun TopNavProfile(
 
                     onNavigateRight = onNavigateToSearch,
 
-                    interactionSource = interactionSource,
-
                     onFocusChanged = onFocusChanged,
 
                     navScale = navScale,

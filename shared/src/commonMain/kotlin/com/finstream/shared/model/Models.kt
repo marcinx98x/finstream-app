@@ -452,6 +452,8 @@ data class PlaybackStream(
     val playbackInfoRetried: Boolean = false,
     /** Codec fingerprint of the source video, used to remember decoder failures across sessions. */
     val videoSignature: String? = null,
+    /** Same Authorization value the API calls use. The file URL's api_key is not enough on its own. */
+    val authorizationHeader: String? = null,
 )
 
 data class MediaSegment(

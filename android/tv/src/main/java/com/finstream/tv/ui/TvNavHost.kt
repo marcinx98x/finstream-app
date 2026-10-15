@@ -75,6 +75,7 @@ fun TvNavHost(
             var showSearch by remember { mutableStateOf(false) }
             var searchReturnFocusItemId by remember { mutableStateOf<String?>(null) }
             var browseReturnFocusItemId by remember { mutableStateOf<String?>(null) }
+            var browseReturnFocusRowKey by remember { mutableStateOf<String?>(null) }
             var catalogReturnFocusItemId by remember { mutableStateOf<String?>(null) }
             var contentReloadKey by remember { mutableIntStateOf(0) }
             var profileReloadKey by remember { mutableIntStateOf(0) }
@@ -383,11 +384,21 @@ fun TvNavHost(
                         searchReturnFocusItemId = searchReturnFocusItemId,
                         onSearchReturnFocusConsumed = { searchReturnFocusItemId = null },
                         browseReturnFocusItemId = browseReturnFocusItemId,
-                        onBrowseReturnFocusConsumed = { browseReturnFocusItemId = null },
+                        browseReturnFocusRowKey = browseReturnFocusRowKey,
+                        onBrowseReturnFocusConsumed = {
+                            browseReturnFocusItemId = null
+                            browseReturnFocusRowKey = null
+                        },
+                        onRememberBrowseOrigin = { rowKey, tileId ->
+                            browseReturnFocusRowKey = rowKey
+                            browseReturnFocusItemId = tileId
+                        },
                         preferTopNavFocus = preferTopNavAfterRemoteStop,
                         onPreferTopNavFocusConsumed = { preferTopNavAfterRemoteStop = false },
                         onItemClick = { target ->
-                            browseReturnFocusItemId = target.itemId
+                            if (browseReturnFocusItemId == null) {
+                                browseReturnFocusItemId = target.itemId
+                            }
                             navigate(
                                 TvScreen.Detail(
                                     target.itemId,
@@ -407,7 +418,9 @@ fun TvNavHost(
                             )
                         },
                         onPlayClick = { id, ticks ->
-                            browseReturnFocusItemId = id
+                            if (browseReturnFocusItemId == null) {
+                                browseReturnFocusItemId = id
+                            }
                             navigate(TvScreen.Player(id, ticks))
                         },
                         onSwitchProfile = { navigate(TvScreen.Profiles(switching = true)) },
@@ -508,7 +521,9 @@ fun TvMainShell(
     searchReturnFocusItemId: String?,
     onSearchReturnFocusConsumed: () -> Unit,
     browseReturnFocusItemId: String? = null,
+    browseReturnFocusRowKey: String? = null,
     onBrowseReturnFocusConsumed: () -> Unit = {},
+    onRememberBrowseOrigin: (rowKey: String, tileId: String) -> Unit = { _, _ -> },
     preferTopNavFocus: Boolean = false,
     onPreferTopNavFocusConsumed: () -> Unit = {},
     onItemClick: (DetailNavigationTarget) -> Unit,
@@ -800,7 +815,9 @@ fun TvMainShell(
                     homeScrollResetKey = homeScrollResetKey,
                     suppressInitialContentFocus = topNavOwnsFocus,
                     restoreFocusItemId = browseReturnFocusItemId,
+                    restoreFocusRowKey = browseReturnFocusRowKey,
                     onRestoreFocusConsumed = onBrowseReturnFocusConsumed,
+                    onRememberBrowseOrigin = onRememberBrowseOrigin,
                     onContentFocused = {
                         if (showProfileMenu) {
                             forceDismissProfileMenu()

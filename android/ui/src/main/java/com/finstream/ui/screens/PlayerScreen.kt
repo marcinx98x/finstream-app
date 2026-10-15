@@ -345,7 +345,12 @@ fun PlayerScreen(
         } else {
             viewModel.intendedStartPositionMs()
         }
-        engine.load(stream.url, startPositionMs.coerceAtLeast(0L), state.subtitleVttUrl)
+        engine.load(
+            stream.url,
+            startPositionMs.coerceAtLeast(0L),
+            state.subtitleVttUrl,
+            stream.authorizationHeader,
+        )
         viewModel.onEngineMediaBound()
         if (pendingResumeTargetMs > 0L) {
             resumeSeekPending = true

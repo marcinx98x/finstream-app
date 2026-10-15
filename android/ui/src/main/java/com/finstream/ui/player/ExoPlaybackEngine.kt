@@ -68,9 +68,15 @@ class ExoPlaybackEngine(
             PlaybackFailure(
                 kind = PlaybackFailureKind.Decoder,
                 message = Strings.get(Strings.StringKey.PLAYBACK_ERROR_DECODER_NO_FRAME),
+                blocklistCodec = false,
             ),
         )
     }
+
+    private val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+        .setConnectTimeoutMs(HTTP_TIMEOUT_MS)
+        .setReadTimeoutMs(HTTP_TIMEOUT_MS)
+        .setAllowCrossProtocolRedirects(true)
 
     private val player: ExoPlayer = ExoPlayer.Builder(
         context,
@@ -82,13 +88,7 @@ class ExoPlaybackEngine(
         .setTrackSelector(trackSelector)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
-                DefaultDataSource.Factory(
-                    context,
-                    DefaultHttpDataSource.Factory()
-                        .setConnectTimeoutMs(HTTP_TIMEOUT_MS)
-                        .setReadTimeoutMs(HTTP_TIMEOUT_MS)
-                        .setAllowCrossProtocolRedirects(true),
-                ),
+                DefaultDataSource.Factory(context, httpDataSourceFactory),
             ),
         )
         .build()
@@ -173,11 +173,23 @@ class ExoPlaybackEngine(
         container.addView(view)
     }
 
-    override fun load(url: String, startPositionMs: Long, subtitleVttUrl: String?) {
+    override fun load(
+        url: String,
+        startPositionMs: Long,
+        subtitleVttUrl: String?,
+        authorizationHeader: String?,
+    ) {
         renderedFirstFrame = false
         failureReported = false
         cancelFirstFrameWatchdog()
         trackApplyState.reset()
+        httpDataSourceFactory.setDefaultRequestProperties(
+            if (authorizationHeader.isNullOrBlank()) {
+                emptyMap()
+            } else {
+                mapOf("Authorization" to authorizationHeader)
+            },
+        )
 
         val mediaItem = buildMediaItem(url, subtitleVttUrl)
         player.stop()

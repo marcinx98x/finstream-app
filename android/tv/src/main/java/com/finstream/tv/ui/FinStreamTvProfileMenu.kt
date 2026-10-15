@@ -155,13 +155,13 @@ fun ProfileMenuHeaderRow(
     downFocusRequester: FocusRequester,
     rightFocusRequester: FocusRequester? = null,
     onNavigateRight: (() -> Boolean)? = null,
-    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     onFocusChanged: ((Boolean) -> Unit)? = null,
     showFocusBorderOnAvatar: Boolean = false,
     navScale: Float = 1f,
     suppressActivate: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val pillShape = RoundedCornerShape(8.dp * navScale)
     val activateClick = {
