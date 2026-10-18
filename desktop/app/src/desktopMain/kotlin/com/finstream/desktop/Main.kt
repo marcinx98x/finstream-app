@@ -46,6 +46,7 @@ import com.finstream.shared.i18n.Strings
 import com.finstream.shared.presentation.BrowseSection
 import com.finstream.shared.presentation.CatalogType
 import com.finstream.shared.repository.AuthRepository
+import com.finstream.shared.repository.LibraryRepository
 import com.finstream.shared.session.DesktopSessionStorage
 import com.finstream.shared.session.SavedProfile
 import com.finstream.shared.session.jellyfinClientConfigForDesktop
@@ -99,7 +100,7 @@ fun main() = application {
         icon = loadWindowIcon(),
     ) {
         FinStreamTheme {
-            DesktopApp()
+            DesktopApp(hostWindow = window)
         }
     }
 }
@@ -123,7 +124,9 @@ private fun DesktopTab.toBrowseSection(): BrowseSection? = when (this) {
 }
 
 @Composable
-private fun DesktopApp() {
+private fun DesktopApp(
+    hostWindow: java.awt.Window,
+) {
     var screen by remember { mutableStateOf(DesktopScreen.Server) }
     var mainTab by remember { mutableStateOf(DesktopTab.Home) }
     var catalogType by remember { mutableStateOf<CatalogType?>(null) }
@@ -139,7 +142,23 @@ private fun DesktopApp() {
     var currentProfileImage by remember { mutableStateOf<String?>(null) }
 
     val authRepository = remember { getKoin().get<AuthRepository>() }
+    val libraryRepository = remember { getKoin().get<LibraryRepository>() }
     val scope = rememberCoroutineScope()
+
+    fun openPlayer(itemId: String, startTicks: Long?) {
+        scope.launch {
+            runCatching {
+                libraryRepository.resolvePlayablePlayback(
+                    itemId = itemId,
+                    startTicks = startTicks,
+                )
+            }.onSuccess { playable ->
+                playerItemId = playable.itemId
+                playerStartTicks = playable.startTicks
+                screen = DesktopScreen.Player
+            }
+        }
+    }
 
     fun refreshProfileChrome() {
         scope.launch {
@@ -222,9 +241,8 @@ private fun DesktopApp() {
                         },
                         onItemClick = { selectedItemId = it },
                         onPlayClick = { id, ticks ->
-                            playerItemId = id
-                            playerStartTicks = ticks
-                            screen = DesktopScreen.Player
+                            // 0 means "auto" so Series can resolve to an in-progress episode.
+                            openPlayer(id, startTicks = ticks.takeIf { it > 0L })
                         },
                         onViewAllCatalog = { type ->
                             catalogType = type
@@ -256,6 +274,7 @@ private fun DesktopApp() {
                     DesktopPlayerScreen(
                         itemId = itemId,
                         startTicks = playerStartTicks,
+                        hostWindow = hostWindow,
                         onBack = { screen = DesktopScreen.Main },
                         onPlayItem = { id, ticks ->
                             playerItemId = id

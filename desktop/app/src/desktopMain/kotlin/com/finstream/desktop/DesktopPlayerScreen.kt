@@ -17,14 +17,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.awt.ComposeDialog
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
+import androidx.compose.ui.window.DialogWindow
 import com.finstream.designsystem.components.FinStreamAccentButton
 import com.finstream.designsystem.components.FinStreamNextEpisodeOverlay
 import com.finstream.designsystem.components.FinStreamPlayerLoading
@@ -41,6 +45,11 @@ import com.finstream.shared.playback.SkipPillVisibility
 import com.finstream.shared.playback.resolveOutroWindow
 import com.finstream.shared.repository.LibraryRepository
 import com.finstream.shared.repository.PlaybackRepository
+import java.awt.Dialog
+import java.awt.MouseInfo
+import java.awt.Window
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.java.KoinJavaComponent.getKoin
@@ -50,10 +59,12 @@ private const val SEEK_STEP_MS = 10_000L
 private const val NEXT_EPISODE_COUNTDOWN_SEC = 15
 private const val NEXT_EPISODE_TRIGGER_REMAINING_MS = 40_000L
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun DesktopPlayerScreen(
     itemId: String,
     startTicks: Long,
+    hostWindow: Window,
     onBack: () -> Unit,
     onPlayItem: (String, Long) -> Unit = { _, _ -> },
 ) {
@@ -65,7 +76,7 @@ fun DesktopPlayerScreen(
     var isLoading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var streamUrl by remember { mutableStateOf<String?>(null) }
-    var item by remember { mutableStateOf<MediaItem?>(null) }
+    var authorizationHeader by remember { mutableStateOf<String?>(null) }
     var titleLine by remember { mutableStateOf("") }
     var subtitleLine by remember { mutableStateOf("") }
     var showControls by remember { mutableStateOf(true) }
@@ -73,8 +84,8 @@ fun DesktopPlayerScreen(
     var durationMs by remember { mutableStateOf(0L) }
     var mediaSourceId by remember { mutableStateOf<String?>(null) }
     var playSessionId by remember { mutableStateOf<String?>(null) }
+    var activeItemId by remember { mutableStateOf(itemId) }
     var isPaused by remember { mutableStateOf(false) }
-    var useExternalPlayer by remember { mutableStateOf(false) }
 
     var audioTracks by remember { mutableStateOf<List<VlcTrack>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<VlcTrack>>(emptyList()) }
@@ -102,7 +113,6 @@ fun DesktopPlayerScreen(
     LaunchedEffect(itemId, startTicks) {
         isLoading = true
         error = null
-        useExternalPlayer = false
         showNextEpisodeOverlay = false
         nextEpisodeCountdown = null
         tracksPickerMode = PlayerTracksPickerMode.None
@@ -117,14 +127,22 @@ fun DesktopPlayerScreen(
         wasInRecap = false
         wasInOutro = false
         runCatching {
-            val mediaItem = libraryRepository.getItem(itemId)
-            val session = playbackRepository.getPlaybackSession(itemId, startTicks)
-            item = mediaItem
+            // Safety net: Series/Season ids must become an Episode before PlaybackInfo.
+            val playable = libraryRepository.resolvePlayablePlayback(
+                itemId = itemId,
+                startTicks = startTicks.takeIf { it > 0L },
+            )
+            val playItemId = playable.itemId
+            val playStartTicks = playable.startTicks
+            val mediaItem = playable.item
+            activeItemId = playItemId
+            val session = playbackRepository.getPlaybackSession(playItemId, playStartTicks)
             streamUrl = session.stream.url
+            authorizationHeader = session.stream.authorizationHeader
             mediaSourceId = session.stream.mediaSourceId
             playSessionId = session.stream.playSessionId
             durationMs = mediaItem.runTimeTicks?.div(10_000L) ?: 0L
-            positionMs = startTicks / 10_000L
+            positionMs = playStartTicks / 10_000L
             titleLine = when (mediaItem.type) {
                 JellyfinItemType.Episode -> mediaItem.seriesName ?: mediaItem.name
                 else -> mediaItem.name
@@ -133,21 +151,21 @@ fun DesktopPlayerScreen(
                 JellyfinItemType.Episode -> mediaItem.name
                 else -> ""
             }
-            segments = runCatching { playbackRepository.getMediaSegments(itemId) }
+            segments = runCatching { playbackRepository.getMediaSegments(playItemId) }
                 .getOrDefault(emptyList())
             val seriesId = mediaItem.seriesId
             nextEpisode = if (
                 mediaItem.type == JellyfinItemType.Episode && !seriesId.isNullOrBlank()
             ) {
-                runCatching { playbackRepository.getNextEpisode(seriesId, itemId) }.getOrNull()
+                runCatching { playbackRepository.getNextEpisode(seriesId, playItemId) }.getOrNull()
             } else {
                 null
             }
             playbackRepository.reportStart(
-                itemId = itemId,
+                itemId = playItemId,
                 mediaSourceId = session.stream.mediaSourceId,
                 playSessionId = session.stream.playSessionId,
-                positionTicks = startTicks,
+                positionTicks = playStartTicks,
                 playMethod = session.stream.playMethod,
             )
         }.onSuccess {
@@ -159,12 +177,13 @@ fun DesktopPlayerScreen(
         }
     }
 
-    DisposableEffect(itemId) {
+    DisposableEffect(activeItemId) {
         onDispose {
             val sourceId = mediaSourceId ?: return@onDispose
+            val reportItemId = activeItemId
             scope.launch {
                 playbackRepository.reportStopped(
-                    itemId = itemId,
+                    itemId = reportItemId,
                     mediaSourceId = sourceId,
                     playSessionId = playSessionId,
                     positionTicks = positionMs * 10_000L,
@@ -289,7 +308,6 @@ fun DesktopPlayerScreen(
     } else {
         0f
     }
-    val posterUrl = item?.let { libraryRepository.backdropUrl(it) ?: libraryRepository.posterUrl(it) }
     val url = streamUrl
     val startMs = startTicks / 10_000L
     val audioLabel = audioTracks.firstOrNull { it.id == selectedAudioId }?.label
@@ -355,7 +373,7 @@ fun DesktopPlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                if (url != null && !useExternalPlayer && !isLoading && error == null) {
+                if (url != null && !isLoading && error == null) {
                     androidx.compose.ui.graphics.Color.Black
                 } else {
                     FinStreamColors.Background
@@ -376,14 +394,24 @@ fun DesktopPlayerScreen(
     ) {
         when {
             isLoading -> FinStreamPlayerLoading()
-            error != null -> Text(
-                text = error ?: S(Strings.StringKey.ERROR_GENERIC),
-                color = FinStreamColors.Accent,
-                modifier = Modifier.align(Alignment.Center),
-            )
-            url != null && !useExternalPlayer -> {
+            error != null -> {
+                Text(
+                    text = error ?: S(Strings.StringKey.ERROR_GENERIC),
+                    color = FinStreamColors.Accent,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                FinStreamAccentButton(
+                    text = S(Strings.StringKey.BACK),
+                    onClick = onBack,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(16.dp),
+                )
+            }
+            url != null -> {
                 DesktopEmbeddedVideoPlayer(
                     streamUrl = url,
+                    authorizationHeader = authorizationHeader,
                     controller = vlcController,
                     startPositionMs = startMs,
                     modifier = Modifier.fillMaxSize(),
@@ -399,163 +427,243 @@ fun DesktopPlayerScreen(
                         selectedAudioId = audioId
                         selectedSubtitleId = subId
                     },
-                    onPlaybackError = { useExternalPlayer = true },
-                )
-                FinStreamPlayerOverlay(
-                    visible = showControls || tracksPickerMode != PlayerTracksPickerMode.None,
-                    titleLine = titleLine,
-                    subtitleLine = subtitleLine,
-                    positionMs = positionMs,
-                    durationMs = durationMs,
-                    progress = progress,
-                    bufferedProgress = progress,
-                    isPaused = isPaused,
-                    playLabel = S(Strings.StringKey.PLAY),
-                    pauseLabel = S(Strings.StringKey.PAUSE),
-                    audioSubtitlesLabel = S(Strings.StringKey.AUDIO_SUBTITLES),
-                    onTogglePlayPause = {
-                        vlcController.togglePlayPause()
-                        peekControls()
-                    },
-                    onOpenTracksMenu = {
-                        tracksPickerMode = PlayerTracksPickerMode.Audio
-                        peekControls()
-                    },
-                    onSeekToFraction = { fraction ->
-                        if (durationMs > 0) {
-                            val target = (durationMs * fraction).toLong().coerceIn(0L, durationMs)
-                            vlcController.seekTo(target)
-                            positionMs = target
-                            peekControls()
+                    onPlaybackError = { failure, detail ->
+                        val label = when (failure) {
+                            DesktopPlaybackFailure.VlcMissing ->
+                                S(Strings.StringKey.PLAYBACK_ERROR_VLC_MISSING)
+                            DesktopPlaybackFailure.VlcStart ->
+                                S(Strings.StringKey.PLAYBACK_ERROR_VLC_START)
+                            DesktopPlaybackFailure.StreamOpen ->
+                                S(Strings.StringKey.PLAYBACK_ERROR_NETWORK)
                         }
+                        error = if (detail.isNullOrBlank()) label else "$label\n$detail"
                     },
-                    useTvLayout = true,
-                    enableTouchScrubbing = true,
-                    onSeekBackward = {
-                        vlcController.seekBy(-SEEK_STEP_MS)
-                        peekControls()
-                    },
-                    onSeekForward = {
-                        vlcController.seekBy(SEEK_STEP_MS)
-                        peekControls()
-                    },
-                    tracksPickerMode = tracksPickerMode,
-                    currentAudioLabel = audioLabel,
-                    currentSubtitleLabel = subtitleLabel,
-                    showNextEpisodeButton = nextEpisode != null,
-                    subtitlesOffLabel = S(Strings.StringKey.SUBTITLES_OFF),
-                    audioTracks = audioTracks.map { it.id to it.label },
-                    subtitleTracks = subtitleTracks.map { it.id to it.label },
-                    selectedAudioIndex = selectedAudioId,
-                    selectedSubtitleIndex = selectedSubtitleId,
-                    subtitlesDisabled = selectedSubtitleId == null,
-                    onBack = onBack,
-                    onRestart = {
-                        vlcController.restart()
-                        positionMs = 0L
-                        peekControls()
-                    },
-                    onNextEpisode = { playNextNow() },
-                    onOpenAudioPicker = {
-                        tracksPickerMode = if (tracksPickerMode == PlayerTracksPickerMode.Audio) {
-                            PlayerTracksPickerMode.None
+                    onMouseActivity = { peekControls() },
+                    onVideoClick = {
+                        if (tracksPickerMode != PlayerTracksPickerMode.None) {
+                            tracksPickerMode = PlayerTracksPickerMode.None
                         } else {
-                            PlayerTracksPickerMode.Audio
+                            showControls = !showControls
+                            if (showControls) controlsEpoch += 1
                         }
-                        peekControls()
                     },
-                    onOpenSubtitlesPicker = {
-                        tracksPickerMode = if (tracksPickerMode == PlayerTracksPickerMode.Subtitles) {
-                            PlayerTracksPickerMode.None
-                        } else {
-                            PlayerTracksPickerMode.Subtitles
+                )
+                // SwingPanel/VLC heavyweight canvas paints above in-window Compose (incl. Popup).
+                // Host controls in a modeless transparent DialogWindow owned by the app window.
+                var overlayBoundsEpoch by remember { mutableStateOf(0) }
+                DisposableEffect(hostWindow) {
+                    val listener = object : ComponentAdapter() {
+                        override fun componentResized(e: ComponentEvent?) {
+                            overlayBoundsEpoch += 1
                         }
-                        peekControls()
-                    },
-                    onApplyAudio = { id ->
-                        vlcController.setAudioTrack(id)
-                        selectedAudioId = id
-                        tracksPickerMode = PlayerTracksPickerMode.None
-                        peekControls()
-                    },
-                    onApplySubtitle = { id ->
-                        vlcController.setSubtitleTrack(id)
-                        selectedSubtitleId = id
-                        tracksPickerMode = PlayerTracksPickerMode.None
-                        peekControls()
-                    },
-                    onTvDismissControls = {
-                        tracksPickerMode = PlayerTracksPickerMode.None
-                        showControls = false
-                    },
-                )
-                FinStreamSkipSegmentsOverlay(
-                    visible = showSkipIntro || showSkipRecap || showSkipOutro,
-                    showSkipIntro = showSkipIntro,
-                    showSkipRecap = showSkipRecap,
-                    showSkipOutro = showSkipOutro,
-                    skipIntroLabel = S(Strings.StringKey.SKIP_INTRO),
-                    skipRecapLabel = S(Strings.StringKey.SKIP_RECAP),
-                    skipCreditsLabel = S(Strings.StringKey.SKIP_CREDITS),
-                    onSkipIntro = { skipToSegmentEnd("Intro") },
-                    onSkipRecap = { skipToSegmentEnd("Recap") },
-                    onSkipOutro = { skipOutro() },
-                    useTvLayout = true,
-                )
-                FinStreamNextEpisodeOverlay(
-                    visible = showNextEpisodeOverlay && nextEpisode != null,
-                    nextEpisodeSubtitleLine = nextSubtitle,
-                    nextEpisodeImageUrl = nextImageUrl,
-                    countdownSeconds = nextEpisodeCountdown,
-                    nextEpisodeInLabel = S(Strings.StringKey.NEXT_EPISODE_IN),
-                    skipCreditsLabel = S(Strings.StringKey.SKIP_CREDITS),
-                    onSkipCredits = { playNextNow() },
-                    useTvLayout = true,
-                )
-            }
-            else -> {
-                if (posterUrl != null) {
-                    AsyncImage(
-                        model = posterUrl,
-                        contentDescription = titleLine,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(0.35f),
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    )
+
+                        override fun componentMoved(e: ComponentEvent?) {
+                            overlayBoundsEpoch += 1
+                        }
+                    }
+                    hostWindow.addComponentListener(listener)
+                    overlayBoundsEpoch += 1
+                    onDispose { hostWindow.removeComponentListener(listener) }
                 }
-                FinStreamPlayerOverlay(
+                // VLC's native video HWND often swallows AWT mouse events — poll as fallback.
+                LaunchedEffect(hostWindow) {
+                    var lastX = Int.MIN_VALUE
+                    var lastY = Int.MIN_VALUE
+                    while (true) {
+                        delay(50)
+                        val pointer = MouseInfo.getPointerInfo()?.location ?: continue
+                        if (pointer.x == lastX && pointer.y == lastY) continue
+                        lastX = pointer.x
+                        lastY = pointer.y
+                        val loc = runCatching { hostWindow.locationOnScreen }.getOrNull() ?: continue
+                        val inside =
+                            pointer.x >= loc.x &&
+                                pointer.y >= loc.y &&
+                                pointer.x < loc.x + hostWindow.width &&
+                                pointer.y < loc.y + hostWindow.height
+                        if (inside) peekControls()
+                    }
+                }
+                DialogWindow(
                     visible = true,
-                    titleLine = titleLine,
-                    subtitleLine = subtitleLine,
-                    positionMs = positionMs,
-                    durationMs = durationMs,
-                    progress = progress,
-                    bufferedProgress = progress,
-                    isPaused = true,
-                    playLabel = S(Strings.StringKey.OPEN_IN_PLAYER),
-                    pauseLabel = S(Strings.StringKey.PAUSE),
-                    audioSubtitlesLabel = S(Strings.StringKey.AUDIO_SUBTITLES),
-                    onTogglePlayPause = {
-                        url?.let { stream ->
-                            runCatching {
-                                java.awt.Desktop.getDesktop().browse(java.net.URI(stream))
+                    onPreviewKeyEvent = { event ->
+                        if (event.type != KeyEventType.KeyDown) return@DialogWindow false
+                        handleKey(event.key)
+                    },
+                    onKeyEvent = { false },
+                    create = {
+                        ComposeDialog(
+                            hostWindow,
+                            Dialog.ModalityType.MODELESS,
+                            hostWindow.graphicsConfiguration,
+                        ).apply {
+                            isUndecorated = true
+                            isTransparent = true
+                            isFocusable = true
+                            isResizable = false
+                        }
+                    },
+                    dispose = ComposeDialog::dispose,
+                    update = { dialog ->
+                        // Read epoch so Compose re-invokes update after move/resize.
+                        @Suppress("UNUSED_EXPRESSION")
+                        overlayBoundsEpoch
+                        runCatching {
+                            val loc = hostWindow.locationOnScreen
+                            if (
+                                dialog.x != loc.x ||
+                                dialog.y != loc.y ||
+                                dialog.width != hostWindow.width ||
+                                dialog.height != hostWindow.height
+                            ) {
+                                dialog.setBounds(
+                                    loc.x,
+                                    loc.y,
+                                    hostWindow.width,
+                                    hostWindow.height,
+                                )
                             }
                         }
                     },
-                    onOpenTracksMenu = {},
-                    onSeekToFraction = {},
-                    useTvLayout = true,
-                    onBack = onBack,
-                )
-                FinStreamAccentButton(
-                    text = S(Strings.StringKey.BACK),
-                    onClick = onBack,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(16.dp),
-                )
+                ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                // Alpha=1 so Windows hit-tests this layer (fully transparent = click-through).
+                                .background(Color(0x01000000))
+                                .onPointerEvent(PointerEventType.Move) { peekControls() }
+                                .onPointerEvent(PointerEventType.Enter) { peekControls() }
+                                .clickable(
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                ) {
+                                    if (tracksPickerMode != PlayerTracksPickerMode.None) {
+                                        tracksPickerMode = PlayerTracksPickerMode.None
+                                    } else {
+                                        showControls = !showControls
+                                        if (showControls) controlsEpoch += 1
+                                    }
+                                },
+                        ) {
+                            FinStreamPlayerOverlay(
+                                visible = showControls || tracksPickerMode != PlayerTracksPickerMode.None,
+                                titleLine = titleLine,
+                                subtitleLine = subtitleLine,
+                                positionMs = positionMs,
+                                durationMs = durationMs,
+                                progress = progress,
+                                bufferedProgress = progress,
+                                isPaused = isPaused,
+                                playLabel = S(Strings.StringKey.PLAY),
+                                pauseLabel = S(Strings.StringKey.PAUSE),
+                                audioSubtitlesLabel = S(Strings.StringKey.AUDIO_SUBTITLES),
+                                onTogglePlayPause = {
+                                    vlcController.togglePlayPause()
+                                    peekControls()
+                                },
+                                onOpenTracksMenu = {
+                                    tracksPickerMode = PlayerTracksPickerMode.Audio
+                                    peekControls()
+                                },
+                                onSeekToFraction = { fraction ->
+                                    if (durationMs > 0) {
+                                        val target = (durationMs * fraction).toLong().coerceIn(0L, durationMs)
+                                        vlcController.seekTo(target)
+                                        positionMs = target
+                                        peekControls()
+                                    }
+                                },
+                                useTvLayout = true,
+                                enableTouchScrubbing = true,
+                                onSeekBackward = {
+                                    vlcController.seekBy(-SEEK_STEP_MS)
+                                    peekControls()
+                                },
+                                onSeekForward = {
+                                    vlcController.seekBy(SEEK_STEP_MS)
+                                    peekControls()
+                                },
+                                tracksPickerMode = tracksPickerMode,
+                                currentAudioLabel = audioLabel,
+                                currentSubtitleLabel = subtitleLabel,
+                                showNextEpisodeButton = nextEpisode != null,
+                                subtitlesOffLabel = S(Strings.StringKey.SUBTITLES_OFF),
+                                audioTracks = audioTracks.map { it.id to it.label },
+                                subtitleTracks = subtitleTracks.map { it.id to it.label },
+                                selectedAudioIndex = selectedAudioId,
+                                selectedSubtitleIndex = selectedSubtitleId,
+                                subtitlesDisabled = selectedSubtitleId == null,
+                                onBack = onBack,
+                                onRestart = {
+                                    vlcController.restart()
+                                    positionMs = 0L
+                                    peekControls()
+                                },
+                                onNextEpisode = { playNextNow() },
+                                onOpenAudioPicker = {
+                                    tracksPickerMode = if (tracksPickerMode == PlayerTracksPickerMode.Audio) {
+                                        PlayerTracksPickerMode.None
+                                    } else {
+                                        PlayerTracksPickerMode.Audio
+                                    }
+                                    peekControls()
+                                },
+                                onOpenSubtitlesPicker = {
+                                    tracksPickerMode = if (tracksPickerMode == PlayerTracksPickerMode.Subtitles) {
+                                        PlayerTracksPickerMode.None
+                                    } else {
+                                        PlayerTracksPickerMode.Subtitles
+                                    }
+                                    peekControls()
+                                },
+                                onApplyAudio = { id ->
+                                    vlcController.setAudioTrack(id)
+                                    selectedAudioId = id
+                                    tracksPickerMode = PlayerTracksPickerMode.None
+                                    peekControls()
+                                },
+                                onApplySubtitle = { id ->
+                                    vlcController.setSubtitleTrack(id)
+                                    selectedSubtitleId = id
+                                    tracksPickerMode = PlayerTracksPickerMode.None
+                                    peekControls()
+                                },
+                                onTvDismissControls = {
+                                    tracksPickerMode = PlayerTracksPickerMode.None
+                                    showControls = false
+                                },
+                            )
+                            FinStreamSkipSegmentsOverlay(
+                                visible = showSkipIntro || showSkipRecap || showSkipOutro,
+                                showSkipIntro = showSkipIntro,
+                                showSkipRecap = showSkipRecap,
+                                showSkipOutro = showSkipOutro,
+                                skipIntroLabel = S(Strings.StringKey.SKIP_INTRO),
+                                skipRecapLabel = S(Strings.StringKey.SKIP_RECAP),
+                                skipCreditsLabel = S(Strings.StringKey.SKIP_CREDITS),
+                                onSkipIntro = { skipToSegmentEnd("Intro") },
+                                onSkipRecap = { skipToSegmentEnd("Recap") },
+                                onSkipOutro = { skipOutro() },
+                                useTvLayout = true,
+                            )
+                            FinStreamNextEpisodeOverlay(
+                                visible = showNextEpisodeOverlay && nextEpisode != null,
+                                nextEpisodeSubtitleLine = nextSubtitle,
+                                nextEpisodeImageUrl = nextImageUrl,
+                                countdownSeconds = nextEpisodeCountdown,
+                                nextEpisodeInLabel = S(Strings.StringKey.NEXT_EPISODE_IN),
+                                skipCreditsLabel = S(Strings.StringKey.SKIP_CREDITS),
+                                onSkipCredits = { playNextNow() },
+                                useTvLayout = true,
+                            )
+                        }
+                    }
             }
+            else -> Text(
+                text = S(Strings.StringKey.ERROR_GENERIC),
+                color = FinStreamColors.Accent,
+                modifier = Modifier.align(Alignment.Center),
+            )
         }
     }
 }

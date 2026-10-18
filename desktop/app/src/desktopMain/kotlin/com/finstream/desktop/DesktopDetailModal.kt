@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,7 @@ import com.finstream.shared.model.formatUkAgeRating
 import com.finstream.shared.model.resumePlaybackTicks
 import com.finstream.shared.model.shouldShowResume
 import com.finstream.shared.repository.LibraryRepository
+import kotlinx.coroutines.launch
 import org.koin.java.KoinJavaComponent.getKoin
 
 @Composable
@@ -63,11 +65,26 @@ fun DesktopDetailModal(
     onCast: (String, Long) -> Unit,
 ) {
     val libraryRepository = remember { getKoin().get<LibraryRepository>() }
+    val scope = rememberCoroutineScope()
     var item by remember { mutableStateOf<MediaItem?>(null) }
     var seasons by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var selectedSeasonId by remember { mutableStateOf<String?>(null) }
     var episodes by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var seasonMenuOpen by remember { mutableStateOf(false) }
+    var resolvingPlay by remember { mutableStateOf(false) }
+
+    fun launchPlayable(id: String, startTicks: Long?, deliver: (String, Long) -> Unit) {
+        if (resolvingPlay) return
+        resolvingPlay = true
+        scope.launch {
+            runCatching {
+                libraryRepository.resolvePlayablePlayback(id, startTicks)
+            }.onSuccess { playable ->
+                deliver(playable.itemId, playable.startTicks)
+            }
+            resolvingPlay = false
+        }
+    }
 
     LaunchedEffect(itemId) {
         item = libraryRepository.getItem(itemId)
@@ -146,8 +163,20 @@ fun DesktopDetailModal(
                         } else {
                             S(Strings.StringKey.FAVORITE_ADD)
                         },
-                        onPlay = { onPlay(media.id, startTicks) },
-                        onPlayFromStart = { onPlay(media.id, 0) },
+                        onPlay = {
+                            when (media.type) {
+                                JellyfinItemType.Series, JellyfinItemType.Season ->
+                                    launchPlayable(media.id, startTicks = null, deliver = onPlay)
+                                else -> onPlay(media.id, startTicks)
+                            }
+                        },
+                        onPlayFromStart = {
+                            when (media.type) {
+                                JellyfinItemType.Series, JellyfinItemType.Season ->
+                                    launchPlayable(media.id, startTicks = 0L, deliver = onPlay)
+                                else -> onPlay(media.id, 0)
+                            }
+                        },
                         onFavorite = { },
                         contentPaddingStart = FinStreamDimens.ScreenPadding,
                         usePillActionButtons = true,
@@ -164,7 +193,13 @@ fun DesktopDetailModal(
                         DesktopCastIconButton(
                             itemId = media.id,
                             startTicks = startTicks,
-                            onOpenPicker = onCast,
+                            onOpenPicker = { castId, castTicks ->
+                                when (media.type) {
+                                    JellyfinItemType.Series, JellyfinItemType.Season ->
+                                        launchPlayable(castId, startTicks = null, deliver = onCast)
+                                    else -> onCast(castId, castTicks)
+                                }
+                            },
                         )
                         Box(
                             modifier = Modifier

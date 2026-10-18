@@ -549,41 +549,36 @@ class JellyfinApiClient(
         audioStreamIndex: Int? = null,
         subtitleStreamIndex: Int? = null,
     ): PlaybackInfoResponse {
-        val postResponse = runCatching {
-            httpClient.post("${session.serverUrl}/Items/$itemId/PlaybackInfo") {
-                header("Authorization", buildAuthorizationHeader(session))
-                parameter("UserId", session.user.id)
-                parameter("StartTimeTicks", startPositionTicks)
-                contentType(ContentType.Application.Json)
-                setBody(
-                    PlaybackInfoRequest(
-                        userId = session.user.id,
-                        startTimeTicks = startPositionTicks,
-                        maxStreamingBitrate = maxStreamingBitrate,
-                        deviceProfile = deviceProfile,
-                        enableDirectPlay = enableDirectPlay,
-                        enableDirectStream = enableDirectStream,
-                        enableTranscoding = enableTranscoding,
-                        allowVideoStreamCopy = allowVideoStreamCopy,
-                        allowAudioStreamCopy = allowAudioStreamCopy,
-                        audioStreamIndex = audioStreamIndex,
-                        subtitleStreamIndex = subtitleStreamIndex,
-                    ),
-                )
-            }.body<PlaybackInfoResponse>()
-        }.getOrNull()
-
-        if (postResponse?.mediaSources?.isNotEmpty() == true) {
-            return postResponse
-        }
-
-        return httpClient.get("${session.serverUrl}/Items/$itemId/PlaybackInfo") {
+        // Jellyfin 10.11 rejects GET PlaybackInfo with StartTimeTicks (400). POST only;
+        // keep StartTimeTicks in the JSON body, not as a query parameter.
+        val response = httpClient.post("${session.serverUrl}/Items/$itemId/PlaybackInfo") {
             header("Authorization", buildAuthorizationHeader(session))
             parameter("UserId", session.user.id)
-            parameter("StartTimeTicks", startPositionTicks)
-            audioStreamIndex?.let { parameter("AudioStreamIndex", it) }
-            subtitleStreamIndex?.let { parameter("SubtitleStreamIndex", it) }
-        }.body()
+            contentType(ContentType.Application.Json)
+            setBody(
+                PlaybackInfoRequest(
+                    userId = session.user.id,
+                    startTimeTicks = startPositionTicks,
+                    maxStreamingBitrate = maxStreamingBitrate,
+                    deviceProfile = deviceProfile,
+                    enableDirectPlay = enableDirectPlay,
+                    enableDirectStream = enableDirectStream,
+                    enableTranscoding = enableTranscoding,
+                    allowVideoStreamCopy = allowVideoStreamCopy,
+                    allowAudioStreamCopy = allowAudioStreamCopy,
+                    audioStreamIndex = audioStreamIndex,
+                    subtitleStreamIndex = subtitleStreamIndex,
+                ),
+            )
+        }.body<PlaybackInfoResponse>()
+        if (response.mediaSources.isEmpty()) {
+            error(
+                response.errorCode?.let { code ->
+                    "No media source available ($code)"
+                } ?: "No media source available",
+            )
+        }
+        return response
     }
 
     suspend fun getMediaSegments(session: ServerSession, itemId: String): MediaSegmentQueryResult {

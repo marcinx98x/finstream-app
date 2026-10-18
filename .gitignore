@@ -17,6 +17,7 @@ bin/
 gen/
 out/
 .kotlin/
+.tools/
 *.hprof
 *.log
 desktop/app/msi-build-version.txt

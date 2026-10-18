@@ -21,7 +21,8 @@ data class PlaybackInfoRequest(
 @Serializable
 data class DeviceProfile(
     @SerialName("Name") val name: String,
-    @SerialName("Id") val id: String,
+    // Jellyfin 10.10+ types DeviceProfile.Id as Guid?; non-GUID strings cause POST PlaybackInfo 400.
+    @SerialName("Id") val id: String? = null,
     @SerialName("MaxStreamingBitrate") val maxStreamingBitrate: Long,
     @SerialName("MaxStaticBitrate") val maxStaticBitrate: Long,
     @SerialName("MusicStreamingTranscodingBitrate") val musicStreamingTranscodingBitrate: Long = 384_000,

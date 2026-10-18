@@ -34,6 +34,22 @@ class DeviceProfileCodecSupportTest {
     }
 
     @Test
+    fun buildDeviceProfileOmitsNonGuidId() {
+        val profile = buildDeviceProfile(
+            name = "FinStream Desktop",
+            maxStreamingBitrate = 40_000_000,
+            videoContainers = listOf(
+                ContainerCodecSet(container = "mp4", videoCodecs = "h264", audioCodecs = "aac"),
+            ),
+            audioContainers = emptyList(),
+        )
+        assertEquals(null, profile.id)
+        val encoded = json.encodeToString(com.finstream.shared.model.DeviceProfile.serializer(), profile)
+        assertFalse(encoded.contains("finstream-desktop", ignoreCase = true))
+        assertFalse(Regex(""""Id"\s*:\s*"[^"]+"""").containsMatchIn(encoded))
+    }
+
+    @Test
     fun codecProfileSerializesApplyConditions() {
         val profile = CodecProfile(
             type = "Video",

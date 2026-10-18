@@ -1,43 +1,34 @@
 package com.finstream.desktop
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.SwingPanel
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asComposeImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import java.nio.ByteBuffer
+import com.sun.jna.NativeLibrary
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import java.awt.event.MouseMotionListener
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
-import kotlinx.coroutines.isActive
-import org.jetbrains.skia.Bitmap
-import org.jetbrains.skia.ColorAlphaType
-import org.jetbrains.skia.ImageInfo
+import uk.co.caprica.vlcj.binding.lib.LibC
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
+import uk.co.caprica.vlcj.factory.discovery.strategy.NativeDiscoveryStrategy
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
-import uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer
-import uk.co.caprica.vlcj.player.embedded.videosurface.CallbackVideoSurface
-import uk.co.caprica.vlcj.player.embedded.videosurface.VideoSurfaceAdapters
-import uk.co.caprica.vlcj.player.embedded.videosurface.callback.BufferFormat
-import uk.co.caprica.vlcj.player.embedded.videosurface.callback.BufferFormatCallback
-import uk.co.caprica.vlcj.player.embedded.videosurface.callback.RenderCallback
-import uk.co.caprica.vlcj.player.embedded.videosurface.callback.format.RV32BufferFormat
+import uk.co.caprica.vlcj.player.component.EmbeddedMediaPlayerComponent
+import uk.co.caprica.vlcj.player.component.InputEvents
+import uk.co.caprica.vlcj.player.component.MediaPlayerSpecs
 
 data class VlcTrack(
     val id: Int,
@@ -181,9 +172,21 @@ class VlcPlaybackController {
     }
 }
 
+enum class DesktopPlaybackFailure {
+    VlcMissing,
+    VlcStart,
+    StreamOpen,
+}
+
+/**
+ * Windows-reliable path: VLC renders into a heavyweight AWT Canvas via
+ * [EmbeddedMediaPlayerComponent] hosted in Compose [SwingPanel].
+ * Callback/Skia frame copies stayed black with audio only on this stack.
+ */
 @Composable
 fun DesktopEmbeddedVideoPlayer(
     streamUrl: String,
+    authorizationHeader: String?,
     controller: VlcPlaybackController,
     modifier: Modifier = Modifier,
     startPositionMs: Long = 0L,
@@ -192,138 +195,49 @@ fun DesktopEmbeddedVideoPlayer(
     onPlayingChanged: (Boolean) -> Unit = {},
     onEnded: () -> Unit = {},
     onTracksChanged: (List<VlcTrack>, List<VlcTrack>, Int?, Int?) -> Unit = { _, _, _, _ -> },
-    onPlaybackError: () -> Unit = {},
+    onPlaybackError: (DesktopPlaybackFailure, String?) -> Unit = { _, _ -> },
+    /** Fired on AWT mouse move/enter over the heavyweight video surface (Compose Popup is click-through). */
+    onMouseActivity: () -> Unit = {},
+    /** Fired on AWT click over the video surface when the transparent overlay does not receive it. */
+    onVideoClick: () -> Unit = {},
 ) {
-    val vlcAvailable = remember {
-        NativeDiscovery().discover()
-    }
+    val vlcAvailable = remember { discoverPlaybackVlc() }
+    val onMouseActivityState = rememberUpdatedState(onMouseActivity)
+    val onVideoClickState = rememberUpdatedState(onVideoClick)
 
     if (!vlcAvailable) {
         LaunchedEffect(streamUrl) {
-            onPlaybackError()
+            onPlaybackError(DesktopPlaybackFailure.VlcMissing, null)
         }
+        Box(modifier.fillMaxSize().background(Color.Black))
         return
     }
 
-    var frame by remember { mutableStateOf<ImageBitmap?>(null) }
-    val pendingFrame = remember { AtomicReference<ImageBitmap?>(null) }
-    val holder = remember { VlcDirectPlayerHolder() }
+    val streamProxyRef = remember { AtomicReference<DesktopStreamProxy?>(null) }
+    val playedKeyRef = remember { AtomicReference<String?>(null) }
+    val listenerAttached = remember { AtomicBoolean(false) }
+    val mouseListenerAttached = remember { AtomicBoolean(false) }
 
-    LaunchedEffect(streamUrl) {
-        while (isActive) {
-            withFrameMillis {
-                pendingFrame.getAndSet(null)?.let { frame = it }
-            }
-        }
-    }
-
-    DisposableEffect(streamUrl, controller) {
-        holder.play(
-            url = streamUrl,
-            controller = controller,
-            startPositionMs = startPositionMs,
-            pendingFrame = pendingFrame,
-            onPositionMsChanged = onPositionMsChanged,
-            onDurationMsChanged = onDurationMsChanged,
-            onPlayingChanged = onPlayingChanged,
-            onEnded = onEnded,
-            onTracksChanged = onTracksChanged,
-            onPlaybackError = onPlaybackError,
-        )
+    DisposableEffect(Unit) {
         onDispose {
-            holder.release(controller)
-            pendingFrame.set(null)
-            frame = null
+            runCatching { streamProxyRef.getAndSet(null)?.close() }
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black),
-        contentAlignment = Alignment.Center,
-    ) {
-        frame?.let { bitmap ->
-            Image(
-                bitmap = bitmap,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
-/**
- * Direct VLC rendering: [CallbackVideoSurface] + raw RV32 [ByteBuffer] → Skia [Bitmap] → Compose.
- * Pattern from ComposeVideoPlayer — no Swing surface / CallbackMediaPlayerComponent.
- */
-private class VlcDirectPlayerHolder {
-    private var factory: MediaPlayerFactory? = null
-    private var mediaPlayer: EmbeddedMediaPlayer? = null
-
-    fun play(
-        url: String,
-        controller: VlcPlaybackController,
-        startPositionMs: Long,
-        pendingFrame: AtomicReference<ImageBitmap?>,
-        onPositionMsChanged: (Long) -> Unit,
-        onDurationMsChanged: (Long) -> Unit,
-        onPlayingChanged: (Boolean) -> Unit,
-        onEnded: () -> Unit,
-        onTracksChanged: (List<VlcTrack>, List<VlcTrack>, Int?, Int?) -> Unit,
-        onPlaybackError: () -> Unit,
-    ) {
-        SwingUtilities.invokeLater {
-            runCatching {
-                releaseInternal(controller)
-
-                val pixelBuffer = AtomicReference<ByteArray?>(null)
-                val imageInfo = AtomicReference<ImageInfo?>(null)
-
-                val bufferFormatCallback = object : BufferFormatCallback {
-                    override fun getBufferFormat(sourceWidth: Int, sourceHeight: Int): BufferFormat {
-                        imageInfo.set(ImageInfo.makeN32(sourceWidth, sourceHeight, ColorAlphaType.OPAQUE))
-                        return RV32BufferFormat(sourceWidth, sourceHeight)
-                    }
-
-                    override fun allocatedBuffers(buffers: Array<ByteBuffer>) {
-                        pixelBuffer.set(ByteArray(buffers[0].capacity()))
-                    }
-                }
-
-                val renderCallback = object : RenderCallback {
-                    override fun display(
-                        mediaPlayer: MediaPlayer,
-                        nativeBuffers: Array<ByteBuffer>,
-                        bufferFormat: BufferFormat,
-                    ) {
-                        val bytes = pixelBuffer.get() ?: return
-                        val info = imageInfo.get() ?: return
-                        val native = nativeBuffers[0]
-                        native.get(bytes)
-                        native.rewind()
-                        val bmp = Bitmap()
-                        bmp.allocPixels(info)
-                        bmp.installPixels(bytes)
-                        pendingFrame.set(bmp.asComposeImageBitmap())
-                    }
-                }
-
-                val mediaFactory = MediaPlayerFactory()
-                val player = mediaFactory.mediaPlayers().newEmbeddedMediaPlayer()
-                val surface = CallbackVideoSurface(
-                    bufferFormatCallback,
-                    renderCallback,
-                    true,
-                    VideoSurfaceAdapters.getVideoSurfaceAdapter(),
-                )
-                player.videoSurface().set(surface)
-
-                factory = mediaFactory
-                mediaPlayer = player
-                controller.attach(player, startPositionMs, onTracksChanged)
-
+    SwingPanel(
+        background = Color.Black,
+        modifier = modifier.fillMaxSize(),
+        factory = {
+            prepareBundledVlcEnvironment()
+            // DISABLE_NATIVE: Java receives mouse events on the Canvas (needed for control peek).
+            MediaPlayerSpecs.embeddedMediaPlayerSpec()
+                .withFactory(MediaPlayerFactory(*vlcFactoryArgs()))
+                .withInputEvents(InputEvents.DISABLE_NATIVE)
+                .embeddedMediaPlayer()
+        },
+        update = { component ->
+            val player = component.mediaPlayer()
+            if (!listenerAttached.getAndSet(true)) {
                 player.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
                     override fun playing(mediaPlayer: MediaPlayer) {
                         onPlayingChanged(true)
@@ -344,7 +258,7 @@ private class VlcDirectPlayerHolder {
                     }
 
                     override fun error(mediaPlayer: MediaPlayer) {
-                        onPlaybackError()
+                        onPlaybackError(DesktopPlaybackFailure.StreamOpen, null)
                     }
 
                     override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) {
@@ -359,27 +273,108 @@ private class VlcDirectPlayerHolder {
                         controller.refreshTracks()
                     }
                 })
-
-                player.media().play(url)
-            }.onFailure {
-                onPlaybackError()
             }
-        }
+
+            if (!mouseListenerAttached.getAndSet(true)) {
+                val mouseBridge = object : MouseAdapter(), MouseMotionListener {
+                    override fun mouseMoved(e: MouseEvent) {
+                        onMouseActivityState.value()
+                    }
+
+                    override fun mouseDragged(e: MouseEvent) {
+                        onMouseActivityState.value()
+                    }
+
+                    override fun mouseEntered(e: MouseEvent) {
+                        onMouseActivityState.value()
+                    }
+
+                    override fun mouseClicked(e: MouseEvent) {
+                        onVideoClickState.value()
+                    }
+                }
+                val surface = component.videoSurfaceComponent()
+                surface.addMouseListener(mouseBridge)
+                surface.addMouseMotionListener(mouseBridge)
+                component.addMouseListener(mouseBridge)
+                component.addMouseMotionListener(mouseBridge)
+            }
+
+            controller.attach(player, startPositionMs, onTracksChanged)
+
+            val playKey = "$streamUrl|${authorizationHeader.orEmpty()}|$startPositionMs"
+            if (playedKeyRef.get() == playKey) return@SwingPanel
+
+            runCatching {
+                streamProxyRef.getAndSet(null)?.close()
+                val playbackUrl = if (authorizationHeader.isNullOrBlank()) {
+                    streamUrl
+                } else {
+                    DesktopStreamProxy(streamUrl, authorizationHeader).also { proxy ->
+                        streamProxyRef.set(proxy)
+                    }.start()
+                }
+                playedKeyRef.set(playKey)
+                player.media().play(playbackUrl)
+            }.onFailure { throwable ->
+                playedKeyRef.set(null)
+                onPlaybackError(
+                    DesktopPlaybackFailure.VlcStart,
+                    throwable.message ?: throwable::class.simpleName,
+                )
+            }
+        },
+    )
+}
+
+private fun discoverPlaybackVlc(): Boolean {
+    val bundled = bundledVlcDirectory()
+    if (bundled != null && NativeDiscovery(BundledVlcDiscovery(bundled)).discover()) {
+        return true
+    }
+    return NativeDiscovery().discover()
+}
+
+private fun bundledVlcDirectory(): File? {
+    val resources = System.getProperty("compose.application.resources.dir") ?: return null
+    val dir = File(resources, "vlc")
+    return dir.takeIf { File(it, "libvlc.dll").isFile && File(it, "plugins").isDirectory }
+}
+
+private fun prepareBundledVlcEnvironment() {
+    val vlcRoot = bundledVlcDirectory() ?: return
+    val plugins = File(vlcRoot, "plugins")
+    if (plugins.isDirectory) {
+        LibC.INSTANCE._putenv("VLC_PLUGIN_PATH=${plugins.absolutePath}")
+    }
+    val currentPath = System.getenv("PATH").orEmpty()
+    if (!currentPath.split(File.pathSeparator).any { it.equals(vlcRoot.absolutePath, ignoreCase = true) }) {
+        LibC.INSTANCE._putenv("PATH=${vlcRoot.absolutePath}${File.pathSeparator}$currentPath")
+    }
+}
+
+private fun vlcFactoryArgs(): Array<String> = arrayOf(
+    "--intf=dummy",
+    "--no-video-title-show",
+    "--no-osd",
+    "--quiet",
+)
+
+private class BundledVlcDiscovery(
+    private val directory: File,
+) : NativeDiscoveryStrategy {
+    override fun supported(): Boolean = true
+
+    override fun discover(): String = directory.absolutePath
+
+    override fun onFound(path: String): Boolean {
+        NativeLibrary.addSearchPath("libvlccore", path)
+        return true
     }
 
-    fun release(controller: VlcPlaybackController) {
-        SwingUtilities.invokeLater {
-            releaseInternal(controller)
-        }
-    }
-
-    private fun releaseInternal(controller: VlcPlaybackController) {
-        runCatching {
-            mediaPlayer?.let { controller.detach(it) }
-            mediaPlayer?.release()
-            factory?.release()
-        }
-        mediaPlayer = null
-        factory = null
+    override fun onSetPluginPath(path: String): Boolean {
+        val plugins = File(path, "plugins")
+        if (!plugins.isDirectory) return false
+        return LibC.INSTANCE._putenv("VLC_PLUGIN_PATH=${plugins.absolutePath}") == 0
     }
 }

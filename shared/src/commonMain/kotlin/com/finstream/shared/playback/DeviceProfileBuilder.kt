@@ -102,7 +102,7 @@ internal fun buildDeviceProfile(
 
     return DeviceProfile(
         name = name,
-        id = name.replace(" ", "-").lowercase(),
+        id = null,
         maxStreamingBitrate = maxStreamingBitrate,
         maxStaticBitrate = maxStreamingBitrate,
         directPlayProfiles = directPlayProfiles,

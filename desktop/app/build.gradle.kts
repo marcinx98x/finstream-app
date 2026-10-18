@@ -1,3 +1,5 @@
+import java.net.URI
+import java.util.zip.ZipFile
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -84,6 +86,8 @@ compose.desktop {
             packageVersion = desktopMsiVersion
             description = "Jellyfin client with FinStream UI"
             vendor = "FinStream"
+            // DesktopStreamProxy uses com.sun.net.httpserver.HttpServer.
+            modules("jdk.httpserver")
 
             windows {
                 menu = true
@@ -93,6 +97,118 @@ compose.desktop {
                 // Constant across releases — enables RemoveExistingProducts on upgrade.
                 upgradeUuid = "a7c3e9f1-5b2d-4e8a-9c6f-1d4a8b0e7f32"
             }
+
+            // prepareBundledVlc fills windows-x64/vlc before this Sync runs.
+            appResourcesRootDir.set(project.layout.buildDirectory.dir("vlc-app-resources"))
         }
     }
+}
+
+// VLC is not installed on the playback PC. Ship libvlc with the app so the
+// in-window player works without a separate VLC install. Binaries stay in build/.
+val vlcVersion = "3.0.21"
+val vlcZipUrl = "https://download.videolan.org/pub/videolan/vlc/$vlcVersion/win64/vlc-$vlcVersion-win64.zip"
+
+val downloadBundledVlc = tasks.register("downloadBundledVlc") {
+    val zip = layout.buildDirectory.file("vlc/vlc-$vlcVersion-win64.zip")
+    outputs.file(zip)
+    doLast {
+        val dest = zip.get().asFile
+        if (vlcZipContainsLibvlc(dest)) return@doLast
+        dest.parentFile.mkdirs()
+        if (dest.exists()) dest.delete()
+        val connection = URI(vlcZipUrl).toURL().openConnection() as java.net.HttpURLConnection
+        connection.instanceFollowRedirects = true
+        connection.connectTimeout = 30_000
+        connection.readTimeout = 180_000
+        connection.inputStream.use { input ->
+            dest.outputStream().use { output -> input.copyTo(output) }
+        }
+        check(vlcZipContainsLibvlc(dest)) { "Downloaded VLC archive does not contain libvlc.dll" }
+    }
+}
+
+val prepareBundledVlc = tasks.register("prepareBundledVlc") {
+    dependsOn(downloadBundledVlc)
+    val zip = layout.buildDirectory.file("vlc/vlc-$vlcVersion-win64.zip")
+    val dest = layout.buildDirectory.dir("vlc-app-resources/windows-x64/vlc")
+    inputs.file(zip)
+    outputs.dir(dest)
+    doLast {
+        val root = dest.get().asFile
+        root.deleteRecursively()
+        root.mkdirs()
+        ZipFile(zip.get().asFile).use { archive ->
+            val entries = archive.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (entry.isDirectory) continue
+                val relative = vlcArchiveRelativePath(entry.name) ?: continue
+                val out = root.resolve(relative)
+                out.parentFile.mkdirs()
+                archive.getInputStream(entry).use { input ->
+                    out.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+        }
+        check(root.resolve("libvlc.dll").isFile) { "libvlc.dll missing after extracting VLC" }
+        check(root.resolve("libvlccore.dll").isFile) { "libvlccore.dll missing after extracting VLC" }
+        check(root.resolve("plugins").isDirectory) { "VLC plugins directory missing after extracting VLC" }
+        check(root.resolve("vlc-cache-gen.exe").isFile) { "vlc-cache-gen.exe missing after extracting VLC" }
+        // First pass; prepareAppResources regenerates after Sync so timestamps match the MSI.
+        regenerateVlcPluginsCache(root)
+    }
+}
+
+tasks.matching { it.name == "prepareAppResources" }.configureEach {
+    dependsOn(prepareBundledVlc)
+    doLast {
+        val resourcesRoot = when (this) {
+            is org.gradle.api.tasks.Sync -> destinationDir
+            else -> outputs.files.singleFile
+        }
+        regenerateVlcPluginsCache(resourcesRoot.resolve("vlc"))
+    }
+}
+
+fun regenerateVlcPluginsCache(vlcRoot: java.io.File) {
+    check(vlcRoot.isDirectory) { "VLC root missing: $vlcRoot" }
+    val pluginsDir = vlcRoot.resolve("plugins")
+    val cacheGen = vlcRoot.resolve("vlc-cache-gen.exe")
+    check(pluginsDir.isDirectory) { "VLC plugins directory missing: $pluginsDir" }
+    check(cacheGen.isFile) { "vlc-cache-gen.exe missing: $cacheGen" }
+    val process = ProcessBuilder(cacheGen.absolutePath, pluginsDir.absolutePath)
+        .directory(vlcRoot)
+        .redirectErrorStream(true)
+        .start()
+    val output = process.inputStream.bufferedReader().readText()
+    val exit = process.waitFor()
+    check(exit == 0) {
+        "vlc-cache-gen failed (exit $exit): ${output.take(500)}"
+    }
+    check(pluginsDir.resolve("plugins.dat").isFile) {
+        "plugins.dat missing after vlc-cache-gen in $pluginsDir"
+    }
+}
+
+fun vlcZipContainsLibvlc(file: java.io.File): Boolean {
+    if (!file.isFile || file.length() < 20_000_000L) return false
+    return runCatching {
+        ZipFile(file).use { zip ->
+            zip.entries().asSequence().any { entry ->
+                entry.name.replace('\\', '/').endsWith("libvlc.dll")
+            }
+        }
+    }.getOrDefault(false)
+}
+
+fun vlcArchiveRelativePath(entryName: String): String? {
+    val normalized = entryName.replace('\\', '/').trimStart('/')
+    val pluginsAt = normalized.indexOf("plugins/")
+    if (pluginsAt >= 0) return normalized.substring(pluginsAt)
+    val fileName = normalized.substringAfterLast('/')
+    val rootFiles = setOf("libvlc.dll", "libvlccore.dll", "vlc-cache-gen.exe")
+    if (fileName !in rootFiles) return null
+    if (normalized.count { it == '/' } > 1) return null
+    return fileName
 }

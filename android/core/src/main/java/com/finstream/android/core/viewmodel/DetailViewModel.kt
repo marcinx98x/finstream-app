@@ -8,9 +8,8 @@ import com.finstream.shared.model.MediaItem
 import com.finstream.shared.model.TrailerSource
 import com.finstream.shared.model.UserRatingState
 import com.finstream.shared.model.buildContentMetadataParts
-import com.finstream.shared.model.isFullyWatched
-import com.finstream.shared.model.partialPlaybackProgress
-import com.finstream.shared.model.resumePlaybackTicks
+import com.finstream.shared.playback.SeriesPlayTarget
+import com.finstream.shared.playback.resolveSeriesPlayTarget as resolveSharedSeriesPlayTarget
 import com.finstream.shared.presentation.mergeEpisodePlaybackProgress
 import com.finstream.shared.presentation.selectPreferredSeason
 import com.finstream.shared.repository.LibraryRepository
@@ -44,12 +43,6 @@ sealed class MovieSidebarSelection {
     data object Collection : MovieSidebarSelection()
     data object Similar : MovieSidebarSelection()
 }
-
-data class SeriesPlayTarget(
-    val episodeId: String,
-    val startTicks: Long,
-    val episode: MediaItem?,
-)
 
 data class DetailUiState(
     val isLoading: Boolean = true,
@@ -472,17 +465,8 @@ class DetailViewModel(
             seriesGenres = series?.genres?.takeIf { it.isNotEmpty() },
         )
 
-    fun resolveSeriesPlayTargetDetailed(allEpisodes: List<MediaItem>): SeriesPlayTarget {
-        if (allEpisodes.isEmpty()) return SeriesPlayTarget("", 0L, null)
-        allEpisodes.firstOrNull { it.partialPlaybackProgress() != null }?.let { episode ->
-            return SeriesPlayTarget(episode.id, episode.resumePlaybackTicks(), episode)
-        }
-        allEpisodes.firstOrNull { !it.isFullyWatched() }?.let { episode ->
-            return SeriesPlayTarget(episode.id, 0L, episode)
-        }
-        val first = allEpisodes.first()
-        return SeriesPlayTarget(first.id, 0L, first)
-    }
+    fun resolveSeriesPlayTargetDetailed(allEpisodes: List<MediaItem>): SeriesPlayTarget =
+        resolveSharedSeriesPlayTarget(allEpisodes)
 
     fun resolveSeriesPlayLabel(allEpisodes: List<MediaItem>): String {
         val target = resolveSeriesPlayTargetDetailed(allEpisodes)

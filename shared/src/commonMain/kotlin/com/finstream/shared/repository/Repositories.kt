@@ -39,8 +39,10 @@ import com.finstream.shared.model.newMoviesForNewAndHotBrowse
 import com.finstream.shared.presentation.SearchQueryExpander
 import com.finstream.shared.session.ServerSession
 import com.finstream.shared.session.SessionManager
+import com.finstream.shared.model.resumePlaybackTicks
 import com.finstream.shared.playback.createPlatformDeviceProfile
 import com.finstream.shared.playback.decoderSignature
+import com.finstream.shared.playback.resolveSeriesPlayTarget
 import com.finstream.shared.settings.AppSettingsStorage
 import com.finstream.shared.settings.AppBrowseCategoryCatalog
 import com.finstream.shared.settings.AppBrowseRowKind
@@ -107,6 +109,12 @@ data class ProfilePickerPromo(
     val title: String,
     val backdropUrl: String?,
     val logoUrl: String? = null,
+)
+
+data class PlayablePlayback(
+    val itemId: String,
+    val startTicks: Long,
+    val item: MediaItem,
 )
 
 data class ScreensaverSlide(
@@ -1919,6 +1927,51 @@ class LibraryRepository(
     suspend fun getItem(itemId: String): MediaItem {
         val session = requireSession()
         return apiClient.getItem(session, itemId).toMediaItem()
+    }
+
+    /**
+     * Resolves a browse/detail item id to something PlaybackInfo can play.
+     * Series/Season folders are mapped to an episode (partial → unwatched → first).
+     *
+     * @param startTicks `null` = auto resume on the playable item; non-null (including 0) = absolute.
+     */
+    suspend fun resolvePlayablePlayback(
+        itemId: String,
+        startTicks: Long? = null,
+    ): PlayablePlayback {
+        val item = getItem(itemId)
+        return when (item.type) {
+            JellyfinItemType.Movie, JellyfinItemType.Episode -> PlayablePlayback(
+                itemId = item.id,
+                startTicks = startTicks ?: item.resumePlaybackTicks(),
+                item = item,
+            )
+            JellyfinItemType.Series -> {
+                val episodes = getEpisodes(item.id, seasonId = null)
+                val target = resolveSeriesPlayTarget(episodes)
+                val episode = target.episode
+                    ?: error("No episodes available to play")
+                PlayablePlayback(
+                    itemId = episode.id,
+                    startTicks = startTicks ?: target.startTicks,
+                    item = episode,
+                )
+            }
+            JellyfinItemType.Season -> {
+                val seriesId = item.seriesId?.takeIf { it.isNotBlank() }
+                    ?: error("Season is missing series id")
+                val episodes = getEpisodes(seriesId, seasonId = item.id)
+                val target = resolveSeriesPlayTarget(episodes)
+                val episode = target.episode
+                    ?: error("No episodes available to play")
+                PlayablePlayback(
+                    itemId = episode.id,
+                    startTicks = startTicks ?: target.startTicks,
+                    item = episode,
+                )
+            }
+            else -> error("Cannot play item type ${item.type.apiValue}")
+        }
     }
 
     suspend fun getLocalTrailers(itemId: String): List<LocalTrailer> {
