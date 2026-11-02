@@ -50,9 +50,17 @@ import java.awt.MouseInfo
 import java.awt.Window
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import javax.swing.JFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.java.KoinJavaComponent.getKoin
+
+/** Content area of [hostWindow], excluding the native title bar / frame. */
+private fun Window.contentBoundsOrNull(): java.awt.Rectangle? {
+    val content = (this as? JFrame)?.contentPane ?: return null
+    val loc = runCatching { content.locationOnScreen }.getOrNull() ?: return null
+    return java.awt.Rectangle(loc.x, loc.y, content.width, content.height)
+}
 
 private const val CONTROLS_AUTO_HIDE_MS = 3_500L
 private const val SEEK_STEP_MS = 10_000L
@@ -475,13 +483,8 @@ fun DesktopPlayerScreen(
                         if (pointer.x == lastX && pointer.y == lastY) continue
                         lastX = pointer.x
                         lastY = pointer.y
-                        val loc = runCatching { hostWindow.locationOnScreen }.getOrNull() ?: continue
-                        val inside =
-                            pointer.x >= loc.x &&
-                                pointer.y >= loc.y &&
-                                pointer.x < loc.x + hostWindow.width &&
-                                pointer.y < loc.y + hostWindow.height
-                        if (inside) peekControls()
+                        val content = hostWindow.contentBoundsOrNull() ?: continue
+                        if (content.contains(pointer)) peekControls()
                     }
                 }
                 DialogWindow(
@@ -509,18 +512,18 @@ fun DesktopPlayerScreen(
                         @Suppress("UNUSED_EXPRESSION")
                         overlayBoundsEpoch
                         runCatching {
-                            val loc = hostWindow.locationOnScreen
+                            val content = hostWindow.contentBoundsOrNull() ?: return@runCatching
                             if (
-                                dialog.x != loc.x ||
-                                dialog.y != loc.y ||
-                                dialog.width != hostWindow.width ||
-                                dialog.height != hostWindow.height
+                                dialog.x != content.x ||
+                                dialog.y != content.y ||
+                                dialog.width != content.width ||
+                                dialog.height != content.height
                             ) {
                                 dialog.setBounds(
-                                    loc.x,
-                                    loc.y,
-                                    hostWindow.width,
-                                    hostWindow.height,
+                                    content.x,
+                                    content.y,
+                                    content.width,
+                                    content.height,
                                 )
                             }
                         }

@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import com.finstream.designsystem.theme.FinStreamColors
 import com.finstream.shared.repository.ScreensaverSlide
 import kotlinx.coroutines.delay
 import java.util.Date
@@ -197,18 +196,11 @@ private fun ScreensaverClock(modifier: Modifier = Modifier) {
         }
     }
     val timeFormat = remember(context) { android.text.format.DateFormat.getTimeFormat(context) }
-    Column(modifier = modifier, horizontalAlignment = Alignment.End) {
-        Text(
-            text = timeFormat.format(Date(now)),
-            style = MaterialTheme.typography.displaySmall,
-            fontWeight = FontWeight.Light,
-            color = Color.White,
-        )
-        Text(
-            text = "FinStream",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = FinStreamColors.Accent,
-        )
-    }
+    Text(
+        text = timeFormat.format(Date(now)),
+        style = MaterialTheme.typography.displaySmall,
+        fontWeight = FontWeight.Light,
+        color = Color.White,
+        modifier = modifier,
+    )
 }

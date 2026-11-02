@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.finstream.shared.i18n.Strings
 import com.finstream.shared.model.JellyfinItemType
 import com.finstream.shared.model.MediaItem
+import com.finstream.shared.model.isFullyWatched
 import com.finstream.shared.model.TrailerSource
 import com.finstream.shared.model.UserRatingState
 import com.finstream.shared.model.buildContentMetadataParts
