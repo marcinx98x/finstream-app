@@ -6,10 +6,13 @@ import com.finstream.shared.model.TmdbMovieCollection
 import com.finstream.shared.model.TmdbMovieDetails
 import com.finstream.shared.model.TmdbPagedResponse
 import com.finstream.shared.model.TmdbRankedEntry
+import com.finstream.shared.network.SkipActiveSessionExpiry
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.statement.HttpResponse
 
 class TmdbApiClient(
     private val resolveHttpClient: () -> HttpClient,
@@ -20,12 +23,22 @@ class TmdbApiClient(
     private val httpClient: HttpClient
         get() = resolveHttpClient()
 
+    private suspend fun tmdbGet(
+        url: String,
+        block: HttpRequestBuilder.() -> Unit = {},
+    ): HttpResponse =
+        httpClient.get(url) {
+            // Never treat TMDB 401 as Jellyfin session expiry.
+            attributes.put(SkipActiveSessionExpiry, Unit)
+            block()
+        }
+
     suspend fun getTrendingAllDay(
         apiKey: String,
         language: String = POLISH_LANGUAGE,
         page: Int = 1,
     ): List<TmdbRankedEntry> {
-        val response = httpClient.get("$TMDB_BASE_URL/trending/all/day") {
+        val response = tmdbGet("$TMDB_BASE_URL/trending/all/day") {
             parameter("api_key", apiKey)
             parameter("language", language)
             parameter("page", page)
@@ -46,7 +59,7 @@ class TmdbApiClient(
         language: String = POLISH_LANGUAGE,
         page: Int = 1,
     ): List<TmdbRankedEntry> {
-        val response = httpClient.get("$TMDB_BASE_URL/movie/popular") {
+        val response = tmdbGet("$TMDB_BASE_URL/movie/popular") {
             parameter("api_key", apiKey)
             parameter("region", region)
             parameter("language", language)
@@ -61,7 +74,7 @@ class TmdbApiClient(
         language: String = POLISH_LANGUAGE,
         page: Int = 1,
     ): List<TmdbRankedEntry> {
-        val response = httpClient.get("$TMDB_BASE_URL/tv/popular") {
+        val response = tmdbGet("$TMDB_BASE_URL/tv/popular") {
             parameter("api_key", apiKey)
             parameter("region", region)
             parameter("language", language)
@@ -76,7 +89,7 @@ class TmdbApiClient(
         language: String = POLISH_LANGUAGE,
         page: Int = 1,
     ): List<TmdbRankedEntry> {
-        val response = httpClient.get("$TMDB_BASE_URL/movie/$tmdbMovieId/recommendations") {
+        val response = tmdbGet("$TMDB_BASE_URL/movie/$tmdbMovieId/recommendations") {
             parameter("api_key", apiKey)
             parameter("language", language)
             parameter("page", page)
@@ -90,7 +103,7 @@ class TmdbApiClient(
         language: String = POLISH_LANGUAGE,
         page: Int = 1,
     ): List<TmdbRankedEntry> {
-        val response = httpClient.get("$TMDB_BASE_URL/movie/$tmdbMovieId/similar") {
+        val response = tmdbGet("$TMDB_BASE_URL/movie/$tmdbMovieId/similar") {
             parameter("api_key", apiKey)
             parameter("language", language)
             parameter("page", page)
@@ -103,12 +116,12 @@ class TmdbApiClient(
         tmdbMovieId: String,
         language: String = POLISH_LANGUAGE,
     ): TmdbMovieCollection? {
-        val details = httpClient.get("$TMDB_BASE_URL/movie/$tmdbMovieId") {
+        val details = tmdbGet("$TMDB_BASE_URL/movie/$tmdbMovieId") {
             parameter("api_key", apiKey)
             parameter("language", language)
         }.body<TmdbMovieDetails>()
         val collectionRef = details.belongsToCollection ?: return null
-        val collection = httpClient.get("$TMDB_BASE_URL/collection/${collectionRef.id}") {
+        val collection = tmdbGet("$TMDB_BASE_URL/collection/${collectionRef.id}") {
             parameter("api_key", apiKey)
             parameter("language", language)
         }.body<TmdbCollectionDetails>()

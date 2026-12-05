@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "hasTmdbKey": true,
+  "hasTvdbKey": true,
+  "serviceAvailable": true,
+  "homeCount": 10,
+  "moviesCount": 10,
+  "seriesCount": 10,
+  "collectionsCount": 3,
+  "seriesCollectionsCount": 2,
+  "homeUpdatedAt": "2026-08-04T10:06:46.2086724Z",
+  "moviesUpdatedAt": "2026-08-04T10:06:46.2086724Z",
+  "seriesUpdatedAt": "2026-08-04T10:06:46.2086724Z"
+}

@@ -15,8 +15,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -27,6 +27,13 @@ import com.finstream.shared.i18n.Strings
 import com.finstream.shared.settings.AudioLeveling
 import com.finstream.ui.player.audio.LevelingRenderersFactory
 import com.finstream.ui.player.audio.LoudnessLevelingAudioProcessor
+import okhttp3.OkHttpClient
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 private const val TAG = "ExoPlaybackEngine"
 
@@ -47,6 +54,7 @@ private const val HTTP_TIMEOUT_MS = 30_000
 class ExoPlaybackEngine(
     context: Context,
     audioLeveling: AudioLeveling = AudioLeveling.OFF,
+    allowInsecureCertificates: Boolean = false,
 ) : PlaybackEngine {
 
     override var listener: PlaybackEngineListener? = null
@@ -73,10 +81,8 @@ class ExoPlaybackEngine(
         )
     }
 
-    private val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-        .setConnectTimeoutMs(HTTP_TIMEOUT_MS)
-        .setReadTimeoutMs(HTTP_TIMEOUT_MS)
-        .setAllowCrossProtocolRedirects(true)
+    private val okHttpClient = buildPlaybackOkHttpClient(allowInsecureCertificates)
+    private val httpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
 
     private val player: ExoPlayer = ExoPlayer.Builder(
         context,
@@ -337,5 +343,32 @@ class ExoPlaybackEngine(
             cause = cause.cause
         }
         return null
+    }
+
+    companion object {
+        private fun buildPlaybackOkHttpClient(allowInsecureCertificates: Boolean): OkHttpClient {
+            val builder = OkHttpClient.Builder()
+                .connectTimeout(HTTP_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+                .readTimeout(HTTP_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+                .writeTimeout(HTTP_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+            if (!allowInsecureCertificates) {
+                return builder.build()
+            }
+            val trustAllCerts = arrayOf<TrustManager>(
+                object : X509TrustManager {
+                    override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+                    override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+                    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+                },
+            )
+            val sslContext = SSLContext.getInstance("TLS")
+            sslContext.init(null, trustAllCerts, SecureRandom())
+            return builder
+                .sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as X509TrustManager)
+                .hostnameVerifier { _, _ -> true }
+                .build()
+        }
     }
 }

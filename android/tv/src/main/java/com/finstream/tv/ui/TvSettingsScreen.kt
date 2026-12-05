@@ -34,6 +34,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.finstream.android.core.viewmodel.ServerConnectionTestResult
@@ -48,6 +49,7 @@ import com.finstream.shared.settings.MaxPlaybackResolution
 import com.finstream.shared.settings.PlaybackMode
 import com.finstream.ui.components.PlaybackSettingsSection
 import com.finstream.ui.components.ServerConnectionTestRow
+import com.finstream.ui.components.UpdateSettingsSection
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -59,6 +61,7 @@ fun TvSettingsScreen(
     viewModel: SettingsViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
 
     var selectedTab by remember { mutableStateOf(TvSettingsTab.Server) }
 
@@ -82,6 +85,7 @@ fun TvSettingsScreen(
     val screensaverFocus = remember { FocusRequester() }
     val videoEngineFocus = remember { FocusRequester() }
     val decoderMemoryFocus = remember { FocusRequester() }
+    val updateActionFocus = remember { FocusRequester() }
     val saveFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
 
@@ -89,10 +93,17 @@ fun TvSettingsScreen(
     val contentEntryFocus = when (selectedTab) {
         TvSettingsTab.Server -> serverUrlFocus
         TvSettingsTab.Playback -> qualityFocus
+        TvSettingsTab.Update -> updateActionFocus
     }
 
     LaunchedEffect(Unit) {
         runCatching { serverTabFocus.requestFocus() }
+    }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == TvSettingsTab.Update) {
+            viewModel.checkForUpdate()
+        }
     }
 
     Box(
@@ -193,6 +204,17 @@ fun TvSettingsScreen(
                             true
                         },
                     )
+
+                    TvSettingsTab.Update -> UpdateSettingsSection(
+                        localVersionName = state.localVersionName,
+                        updateStatus = state.updateStatus,
+                        onCheckForUpdate = viewModel::checkForUpdate,
+                        onDownloadAndInstall = { viewModel.downloadAndInstallUpdate(context) },
+                        useTvLayout = true,
+                        actionFocusRequester = updateActionFocus,
+                        upFocusRequester = activeTabFocus,
+                        downFocusRequester = backFocus,
+                    )
                 }
 
                 state.error?.let { error ->
@@ -216,44 +238,58 @@ fun TvSettingsScreen(
 
             if (!state.isLoading) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    HeroPillButton(
-                        text = S(Strings.StringKey.SAVE),
-                        onClick = {
-                            viewModel.save(
-                                onServerChanged = onServerChanged,
-                                onPlaybackSettingsSaved = onPlaybackSettingsSaved,
-                            )
-                        },
-                        focusRequester = saveFocus,
-                        focusPropertiesBlock = {
-                            up = when (selectedTab) {
-                                TvSettingsTab.Server -> appLanguageFocus
-                                // Has to name the row that is actually on screen, since the
-                                // memory row only exists once a codec has failed.
-                                TvSettingsTab.Playback -> if (state.decoderBlocklistCount > 0) {
-                                    decoderMemoryFocus
-                                } else {
-                                    videoEngineFocus
+                    if (selectedTab != TvSettingsTab.Update) {
+                        HeroPillButton(
+                            text = S(Strings.StringKey.SAVE),
+                            onClick = {
+                                viewModel.save(
+                                    onServerChanged = onServerChanged,
+                                    onPlaybackSettingsSaved = onPlaybackSettingsSaved,
+                                )
+                            },
+                            focusRequester = saveFocus,
+                            focusPropertiesBlock = {
+                                up = when (selectedTab) {
+                                    TvSettingsTab.Server -> appLanguageFocus
+                                    // Has to name the row that is actually on screen, since the
+                                    // memory row only exists once a codec has failed.
+                                    TvSettingsTab.Playback -> if (state.decoderBlocklistCount > 0) {
+                                        decoderMemoryFocus
+                                    } else {
+                                        videoEngineFocus
+                                    }
+                                    TvSettingsTab.Update -> updateActionFocus
                                 }
-                            }
-                            down = backFocus
-                            right = backFocus
-                        },
-                        onNavigateNext = {
-                            runCatching { backFocus.requestFocus() }
-                            true
-                        },
-                    )
+                                down = backFocus
+                                right = backFocus
+                            },
+                            onNavigateNext = {
+                                runCatching { backFocus.requestFocus() }
+                                true
+                            },
+                        )
+                    }
                     HeroPillButton(
                         text = S(Strings.StringKey.BACK),
                         onClick = onBack,
                         focusRequester = backFocus,
                         focusPropertiesBlock = {
-                            up = saveFocus
-                            left = saveFocus
+                            up = when (selectedTab) {
+                                TvSettingsTab.Update -> updateActionFocus
+                                else -> saveFocus
+                            }
+                            left = if (selectedTab == TvSettingsTab.Update) {
+                                FocusRequester.Default
+                            } else {
+                                saveFocus
+                            }
                         },
                         onNavigatePrevious = {
-                            runCatching { saveFocus.requestFocus() }
+                            if (selectedTab == TvSettingsTab.Update) {
+                                runCatching { updateActionFocus.requestFocus() }
+                            } else {
+                                runCatching { saveFocus.requestFocus() }
+                            }
                             true
                         },
                     )

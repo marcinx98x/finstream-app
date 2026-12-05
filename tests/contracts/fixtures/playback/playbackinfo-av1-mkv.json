@@ -1,0 +1,32 @@
+{
+  "MediaSources": [
+    {
+      "Id": "ms-av1-001",
+      "Container": "mkv",
+      "Name": "AV1 MKV",
+      "SupportsDirectPlay": true,
+      "SupportsDirectStream": true,
+      "SupportsTranscoding": true,
+      "MediaStreams": [
+        {
+          "Index": 0,
+          "Type": "Video",
+          "Codec": "av1",
+          "Width": 1920,
+          "Height": 1080,
+          "BitRate": 6000000,
+          "IsDefault": true
+        },
+        {
+          "Index": 1,
+          "Type": "Audio",
+          "Codec": "opus",
+          "Language": "eng",
+          "Channels": 2,
+          "IsDefault": true
+        }
+      ]
+    }
+  ],
+  "PlaySessionId": "play-session-av1-001"
+}

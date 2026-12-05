@@ -112,11 +112,8 @@ public sealed class RefreshFinStreamTop10Task : IScheduledTask
     /// <inheritdoc />
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
     {
-        // Same trigger kinds as Moonfin; 10.11 uses TaskTriggerInfoType enum (not string).
-        yield return new TaskTriggerInfo
-        {
-            Type = TaskTriggerInfoType.StartupTrigger,
-        };
+        // No StartupTrigger: full Top10 + collection scans compete with library boot and can
+        // make Jellyfin look hung for minutes–hours. Daily refresh is enough; admin can Run Now.
         yield return new TaskTriggerInfo
         {
             Type = TaskTriggerInfoType.DailyTrigger,

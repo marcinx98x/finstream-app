@@ -9,6 +9,8 @@ import coil3.memory.MemoryCache
 import com.finstream.android.core.di.appModule
 import com.finstream.android.core.homescreen.NoOpTvHomeScreenBridge
 import com.finstream.android.core.homescreen.TvHomeScreenBridge
+import com.finstream.android.core.update.AppUpdateChannel
+import com.finstream.android.core.update.AppUpdateConfig
 import com.finstream.shared.cache.AndroidBrowseSnapshotCache
 import com.finstream.shared.di.sharedModule
 import com.finstream.shared.network.AndroidHttpDiskCache
@@ -43,7 +45,17 @@ class FinStreamApplication : Application(), SingletonImageLoader.Factory {
             modules(
                 sharedModule(storage, storage, JellyfinClientConfigFactory.create(), browseSnapshotCache),
                 appModule,
-                module { single<TvHomeScreenBridge> { NoOpTvHomeScreenBridge } },
+                module {
+                    single<TvHomeScreenBridge> { NoOpTvHomeScreenBridge }
+                    single {
+                        AppUpdateConfig(
+                            channel = AppUpdateChannel.Mobile,
+                            localVersionCode = BuildConfig.VERSION_CODE,
+                            localVersionName = BuildConfig.VERSION_NAME,
+                            fileProviderAuthority = "${BuildConfig.APPLICATION_ID}.update.fileprovider",
+                        )
+                    }
+                },
             )
         }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

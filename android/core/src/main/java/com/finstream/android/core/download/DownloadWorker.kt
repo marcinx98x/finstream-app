@@ -63,13 +63,24 @@ class DownloadWorker(
         var lastNotifAt = 0L
         var lastNotifBytes = 0L
 
+        if (runAttemptCount > MAX_ATTEMPTS) {
+            store.update(itemId, userId, serverUrl) {
+                it.copy(
+                    status = DownloadStatus.Failed,
+                    errorMessage = "Too many retries",
+                    updatedAtMillis = System.currentTimeMillis(),
+                )
+            }
+            return@withContext Result.failure()
+        }
+
         try {
             val resolved = downloadRepository.resolveDownloadUrl(itemId)
             val mediaName = "media.${resolved.fileExtension}"
             val dir = store.itemDirectory(entry)
             val tempFile = File(dir, "$mediaName.part")
             val destFile = File(dir, mediaName)
-            if (tempFile.exists()) tempFile.delete()
+            // Keep .part across retries so Range resume can continue multi-GB downloads.
 
             downloadToFile(resolved.url, tempFile) { percent, downloaded, total ->
                 store.update(itemId, userId, serverUrl) {
@@ -135,7 +146,26 @@ class DownloadWorker(
                     updatedAtMillis = System.currentTimeMillis(),
                 )
             }
-            throw cancelled
+            Result.failure()
+        } catch (stopped: IllegalStateException) {
+            if (stopped.message == "Cancelled" || isStopped) {
+                store.update(itemId, userId, serverUrl) {
+                    it.copy(
+                        status = DownloadStatus.Cancelled,
+                        updatedAtMillis = System.currentTimeMillis(),
+                    )
+                }
+                Result.failure()
+            } else {
+                store.update(itemId, userId, serverUrl) {
+                    it.copy(
+                        status = DownloadStatus.Failed,
+                        errorMessage = stopped.message ?: "Download failed",
+                        updatedAtMillis = System.currentTimeMillis(),
+                    )
+                }
+                Result.failure()
+            }
         } catch (error: SocketTimeoutException) {
             store.update(itemId, userId, serverUrl) {
                 it.copy(
@@ -171,23 +201,36 @@ class DownloadWorker(
         dest: File,
         onProgress: suspend (percent: Int, downloaded: Long, total: Long) -> Unit,
     ) {
+        val existingBytes = if (dest.exists()) dest.length().coerceAtLeast(0L) else 0L
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20_000
             readTimeout = 60_000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "FinStream-Android")
+            if (existingBytes > 0L) {
+                setRequestProperty("Range", "bytes=$existingBytes-")
+            }
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) {
+            val append = code == 206 && existingBytes > 0L
+            if (code == 200 && existingBytes > 0L) {
+                // Server ignored Range — restart cleanly.
+                dest.delete()
+            } else if (code !in 200..299) {
                 error("HTTP $code")
             }
-            val total = connection.contentLengthLong.coerceAtLeast(0L)
-            var downloaded = 0L
+            val contentLength = connection.contentLengthLong.coerceAtLeast(0L)
+            val total = when {
+                append && contentLength > 0L -> existingBytes + contentLength
+                !append && contentLength > 0L -> contentLength
+                else -> 0L
+            }
+            var downloaded = if (append) existingBytes else 0L
             var lastReportedPercent = -1
-            var lastReportedBytes = 0L
+            var lastReportedBytes = downloaded
             connection.inputStream.use { input ->
-                dest.outputStream().use { output ->
+                java.io.FileOutputStream(dest, append || code == 206).use { output ->
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                     while (true) {
                         if (isStopped) error("Cancelled")
@@ -265,6 +308,7 @@ class DownloadWorker(
         private const val NOTIFICATION_DONE_BASE = 42000
         private const val PROGRESS_BYTES_STEP = 256L * 1024L
         private const val NOTIF_THROTTLE_MS = 1_000L
+        private const val MAX_ATTEMPTS = 5
         private const val NOTIF_THROTTLE_BYTES = 1L * 1024L * 1024L
     }
 }

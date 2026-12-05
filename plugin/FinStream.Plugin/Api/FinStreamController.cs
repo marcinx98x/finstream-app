@@ -109,7 +109,7 @@ public sealed class FinStreamController : ControllerBase
             return BadRequest(new { error = "scope must be home, movies, or series" });
         }
 
-        if (!TryCreateTop10Services(out var cache, out var refresh, out _))
+        if (!TryCreateTop10Services(out var cache, out var refresh, out var logger))
         {
             return Ok(CreateTop10Response(parsed, new Top10CacheStore.ScopeSnapshot()));
         }
@@ -118,9 +118,10 @@ public sealed class FinStreamController : ControllerBase
         {
             await refresh.EnsureScopeAsync(parsed, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Keep HTTP 200 to avoid the client silently swapping in CommunityRating fallback.
+            logger.LogWarning(ex, "FinStream Top10 soft-fail for scope {Scope}", parsed);
         }
 
         var snapshot = cache.Get(parsed);
@@ -144,7 +145,7 @@ public sealed class FinStreamController : ControllerBase
             return BadRequest(new { error = "itemId is required" });
         }
 
-        if (!TryCreateTop10Services(out _, out var refresh, out _))
+        if (!TryCreateTop10Services(out _, out var refresh, out var logger))
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
@@ -154,8 +155,9 @@ public sealed class FinStreamController : ControllerBase
             var ids = await refresh.ResolveMovieSimilarAsync(itemId, cancellationToken).ConfigureAwait(false);
             return Ok(new MovieSimilarResponse { ItemIds = [.. ids] });
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            logger.LogWarning(ex, "FinStream MovieSimilar soft-fail for {ItemId}", itemId);
             return Ok(new MovieSimilarResponse { ItemIds = [] });
         }
     }
@@ -177,7 +179,7 @@ public sealed class FinStreamController : ControllerBase
             return BadRequest(new { error = "itemId is required" });
         }
 
-        if (!TryCreateTop10Services(out _, out var refresh, out _))
+        if (!TryCreateTop10Services(out _, out var refresh, out var logger))
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
@@ -191,8 +193,9 @@ public sealed class FinStreamController : ControllerBase
                 ItemIds = [.. result.ItemIds],
             });
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            logger.LogWarning(ex, "FinStream MovieCollection soft-fail for {ItemId}", itemId);
             return Ok(new MovieCollectionResponse { Title = string.Empty, ItemIds = [] });
         }
     }
@@ -214,7 +217,7 @@ public sealed class FinStreamController : ControllerBase
             return BadRequest(new { error = "itemId is required" });
         }
 
-        if (!TryCreateTop10Services(out _, out var refresh, out _))
+        if (!TryCreateTop10Services(out _, out var refresh, out var logger))
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
@@ -228,8 +231,9 @@ public sealed class FinStreamController : ControllerBase
                 ItemIds = [.. result.ItemIds],
             });
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            logger.LogWarning(ex, "FinStream SeriesCollection soft-fail for {ItemId}", itemId);
             return Ok(new MovieCollectionResponse { Title = string.Empty, ItemIds = [] });
         }
     }
@@ -260,52 +264,56 @@ public sealed class FinStreamController : ControllerBase
     }
 
     /// <summary>
-    /// Admin-only: refresh Top 10 and movie-collection caches from TMDB.
+    /// Admin-only: kick off Top 10 / collection refresh in the background.
+    /// Returns 202 immediately; poll <see cref="Top10Status"/> for progress.
     /// </summary>
     [HttpPost("RefreshTop10")]
     [Authorize(Policy = Policies.RequiresElevation)]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Top10AdminStatusResponse), StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-    public async Task<ActionResult<object>> RefreshTop10(CancellationToken cancellationToken)
+    public ActionResult<object> RefreshTop10()
     {
         if (!TryCreateTop10Services(out var cache, out var refresh, out var logger))
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "Top10 services unavailable" });
         }
 
-        try
-        {
-            await refresh.RefreshAllAsync(cancellationToken).ConfigureAwait(false);
-            await refresh.RefreshMovieCollectionsAsync(cancellationToken).ConfigureAwait(false);
-            await refresh.RefreshSeriesCollectionsAsync(cancellationToken).ConfigureAwait(false);
-            var sp = HttpContext.RequestServices;
-            if (GenreCatalogService.TryCreate(
-                    sp.GetService<IApplicationPaths>(),
-                    sp.GetService<ILibraryManager>(),
-                    sp.GetService<IHttpClientFactory>(),
-                    sp.GetService<ILoggerFactory>(),
-                    sp.GetService<IServerConfigurationManager>(),
-                    out var genres))
-            {
-                await genres.RefreshTranslationsAsync(cancellationToken).ConfigureAwait(false);
-            }
+        var sp = HttpContext.RequestServices;
+        var paths = sp.GetService<IApplicationPaths>();
+        var library = sp.GetService<ILibraryManager>();
+        var httpFactory = sp.GetService<IHttpClientFactory>();
+        var loggerFactory = sp.GetService<ILoggerFactory>();
+        var serverConfig = sp.GetService<IServerConfigurationManager>();
 
-            return Ok(CreateAdminStatusResponse(
-                cache,
-                refresh,
-                hasTmdbKey: HasTmdbKeyConfigured(),
-                hasTvdbKey: HasTvdbKeyConfigured()));
-        }
-        catch (OperationCanceledException)
+        _ = Task.Run(async () =>
         {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "FinStream Top 10 / collections refresh failed");
-            return StatusCode(StatusCodes.Status500InternalServerError, new { error = "refresh failed" });
-        }
+            try
+            {
+                await refresh.RefreshAllAsync(CancellationToken.None).ConfigureAwait(false);
+                await refresh.RefreshMovieCollectionsAsync(CancellationToken.None).ConfigureAwait(false);
+                await refresh.RefreshSeriesCollectionsAsync(CancellationToken.None).ConfigureAwait(false);
+                if (GenreCatalogService.TryCreate(
+                        paths,
+                        library,
+                        httpFactory,
+                        loggerFactory,
+                        serverConfig,
+                        out var genres))
+                {
+                    await genres.RefreshTranslationsAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "FinStream Top 10 / collections background refresh failed");
+            }
+        });
+
+        return Accepted(CreateAdminStatusResponse(
+            cache,
+            refresh,
+            hasTmdbKey: HasTmdbKeyConfigured(),
+            hasTvdbKey: HasTvdbKeyConfigured()));
     }
 
     /// <summary>

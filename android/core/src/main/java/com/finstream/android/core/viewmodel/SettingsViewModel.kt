@@ -1,9 +1,17 @@
 package com.finstream.android.core.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.finstream.android.core.playback.AudioLevelingPreference
 import com.finstream.android.core.playback.DecoderBlocklistStore
+import com.finstream.android.core.update.AppUpdateChecker
+import com.finstream.android.core.update.AppUpdateConfig
+import com.finstream.android.core.update.AppUpdateDownloader
+import com.finstream.android.core.update.AppUpdateInstallResult
+import com.finstream.android.core.update.AppUpdateInstaller
+import com.finstream.android.core.update.AppUpdatePackageInfo
+import com.finstream.android.core.update.AppUpdateUiStatus
 import com.finstream.shared.cache.BrowseSnapshotCache
 import com.finstream.shared.i18n.Strings
 import com.finstream.shared.repository.AuthRepository
@@ -18,10 +26,12 @@ import com.finstream.shared.settings.PlaybackMode
 import com.finstream.shared.settings.MaxPlaybackResolution
 import com.finstream.shared.settings.StoredPlaybackSettings
 import com.finstream.shared.settings.VideoEngine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ServerConnectionTestResult {
     Idle,
@@ -51,6 +61,8 @@ data class SettingsUiState(
     val serverUpdatedNeedsRelogin: Boolean = false,
     val settingsSaved: Boolean = false,
     val serverTestResult: ServerConnectionTestResult = ServerConnectionTestResult.Idle,
+    val localVersionName: String = "",
+    val updateStatus: AppUpdateUiStatus = AppUpdateUiStatus.Idle,
 )
 
 class SettingsViewModel(
@@ -61,6 +73,10 @@ class SettingsViewModel(
     private val decoderBlocklist: DecoderBlocklistStore,
     private val libraryRepository: LibraryRepository,
     private val audioLevelingPreference: AudioLevelingPreference,
+    private val appUpdateConfig: AppUpdateConfig,
+    private val appUpdateChecker: AppUpdateChecker,
+    private val appUpdateDownloader: AppUpdateDownloader,
+    private val appUpdateInstaller: AppUpdateInstaller,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -97,7 +113,71 @@ class SettingsViewModel(
                 serverUpdatedNeedsRelogin = false,
                 settingsSaved = false,
                 serverTestResult = ServerConnectionTestResult.Idle,
+                localVersionName = appUpdateConfig.localVersionName,
+                updateStatus = AppUpdateUiStatus.Idle,
             )
+        }
+    }
+
+    fun checkForUpdate() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(updateStatus = AppUpdateUiStatus.Checking)
+            _uiState.value = _uiState.value.copy(updateStatus = appUpdateChecker.check())
+        }
+    }
+
+    fun downloadAndInstallUpdate(context: Context) {
+        val available = when (val status = _uiState.value.updateStatus) {
+            is AppUpdateUiStatus.Available -> status.info
+            is AppUpdateUiStatus.ReadyToInstall -> {
+                installDownloadedUpdate(context, status.info, status.apkPath)
+                return
+            }
+            is AppUpdateUiStatus.PermissionNeeded -> {
+                installDownloadedUpdate(context, status.info, status.apkPath)
+                return
+            }
+            else -> return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                updateStatus = AppUpdateUiStatus.Downloading(available, progressPercent = 0),
+            )
+            runCatching {
+                val file = appUpdateDownloader.download(available) { percent ->
+                    _uiState.value = _uiState.value.copy(
+                        updateStatus = AppUpdateUiStatus.Downloading(available, percent),
+                    )
+                }
+                withContext(Dispatchers.Main) {
+                    installDownloadedUpdate(context, available, file.absolutePath)
+                }
+            }.onFailure { error ->
+                _uiState.value = _uiState.value.copy(
+                    updateStatus = AppUpdateUiStatus.Error(
+                        error.message ?: Strings.get(Strings.StringKey.UPDATE_FAILED),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun installDownloadedUpdate(
+        context: Context,
+        info: AppUpdatePackageInfo,
+        apkPath: String,
+    ) {
+        when (appUpdateInstaller.install(context, apkPath)) {
+            AppUpdateInstallResult.PermissionRequired -> {
+                _uiState.value = _uiState.value.copy(
+                    updateStatus = AppUpdateUiStatus.PermissionNeeded(info, apkPath),
+                )
+            }
+            AppUpdateInstallResult.Launched -> {
+                _uiState.value = _uiState.value.copy(
+                    updateStatus = AppUpdateUiStatus.ReadyToInstall(info, apkPath),
+                )
+            }
         }
     }
 

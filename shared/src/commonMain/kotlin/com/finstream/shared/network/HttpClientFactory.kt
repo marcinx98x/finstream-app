@@ -1,12 +1,16 @@
 package com.finstream.shared.network
 
 import io.ktor.client.HttpClient
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpResponseValidator
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.util.AttributeKey
@@ -15,6 +19,7 @@ import kotlinx.serialization.json.Json
 /**
  * Cast shadow requests use another DeviceId on a saved profile token.
  * A 401 there must not clear the profile that is actually signed in.
+ * Also set on TMDB / non-Jellyfin calls that share the same [HttpClient].
  */
 internal val SkipActiveSessionExpiry: AttributeKey<Unit> = AttributeKey("SkipActiveSessionExpiry")
 
@@ -52,13 +57,31 @@ fun createHttpClient(allowInsecureCertificates: Boolean = false): HttpClient {
         install(ContentNegotiation) {
             json(createJson())
         }
+        install(HttpTimeout) {
+            connectTimeoutMillis = 15_000
+            requestTimeoutMillis = 45_000
+            socketTimeoutMillis = 45_000
+        }
+        install(HttpRequestRetry) {
+            maxRetries = 2
+            retryIf { request, response ->
+                request.method == HttpMethod.Get && response.status.value in 500..599
+            }
+            retryOnExceptionIf { request, cause ->
+                request.method == HttpMethod.Get &&
+                    (cause is ConnectTimeoutException || cause.message?.contains("timeout", ignoreCase = true) == true)
+            }
+            exponentialDelay(base = 500.0, maxDelayMs = 3_000L)
+        }
         HttpResponseValidator {
             validateResponse { response ->
                 if (response.status != HttpStatusCode.Unauthorized) return@validateResponse
                 if (response.call.attributes.contains(SkipActiveSessionExpiry)) return@validateResponse
                 val path = response.call.request.url.encodedPath
                 if (path.contains("AuthenticateByName", ignoreCase = true)) return@validateResponse
-                SessionUnauthorizedHandler.notifyUnauthorized()
+                SessionUnauthorizedHandler.notifyUnauthorized(
+                    requestUrl = response.call.request.url.toString(),
+                )
             }
         }
         if (isHttpDebugLoggingEnabled()) {

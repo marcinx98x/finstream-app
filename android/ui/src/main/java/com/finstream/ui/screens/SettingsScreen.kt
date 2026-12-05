@@ -18,10 +18,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.finstream.android.core.viewmodel.SettingsViewModel
 import com.finstream.designsystem.components.FinStreamAccentButton
@@ -31,6 +33,7 @@ import com.finstream.shared.i18n.S
 import com.finstream.shared.i18n.Strings
 import com.finstream.ui.components.PlaybackSettingsSection
 import com.finstream.ui.components.ServerConnectionTestRow
+import com.finstream.ui.components.UpdateSettingsSection
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -40,6 +43,11 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        viewModel.checkForUpdate()
+    }
 
     Column(
         modifier = Modifier
@@ -128,6 +136,13 @@ fun SettingsScreen(
             onDefaultSubtitlePreferenceChange = viewModel::updateDefaultSubtitlePreference,
             onAutoplayNextEpisodeChange = viewModel::updateAutoplayNextEpisode,
             onStartupIntroEnabledChange = viewModel::updateStartupIntroEnabled,
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        UpdateSettingsSection(
+            localVersionName = state.localVersionName,
+            updateStatus = state.updateStatus,
+            onCheckForUpdate = viewModel::checkForUpdate,
+            onDownloadAndInstall = { viewModel.downloadAndInstallUpdate(context) },
         )
         state.error?.let { error ->
             Text(

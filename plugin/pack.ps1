@@ -5,9 +5,9 @@
 #   plugin/repository/manifest.json             - host this folder over HTTP as a plugin repo
 $ErrorActionPreference = "Stop"
 
-$version = "1.2.1.0"
+$version = "1.2.3.0"
 $targetAbi = "10.11.11.0"
-$changelog = "1.2.1.0: Browse category rows are no longer duplicated after a server restart."
+$changelog = "1.2.3.0: Do not run full Top10/collections refresh on server startup (daily 03:00 only)."
 $guid = "a7c3e8f1-4b2d-4e9a-9c1f-8d6e5a4b3c2d"
 $dllName = "Jellyfin.Plugin.FinStream.dll"
 $zipName = "FinStream_$version.zip"

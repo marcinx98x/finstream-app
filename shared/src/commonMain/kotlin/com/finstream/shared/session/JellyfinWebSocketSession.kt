@@ -152,6 +152,11 @@ class JellyfinWebSocketSession(
                 println(
                     "[FinStream] Cast WS disconnected user=${session.user.id}: ${error.message}",
                 )
+                val message = error.message.orEmpty()
+                if (message.contains("401") || message.contains("Unauthorized", ignoreCase = true)) {
+                    // Revoked cast token — stop hammering the server.
+                    break
+                }
             }
             attempt += 1
             delay((1_000L * (1 shl attempt.coerceAtMost(5))).coerceAtMost(30_000L))

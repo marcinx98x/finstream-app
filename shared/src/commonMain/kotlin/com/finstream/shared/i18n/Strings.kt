@@ -165,6 +165,7 @@ object Strings {
         SETTINGS,
         SETTINGS_TAB_SERVER,
         SETTINGS_TAB_API_KEY,
+        SETTINGS_TAB_UPDATE,
         TMDB_API_KEY,
         TMDB_API_KEY_HINT,
         TMDB_API_KEY_HELP,
@@ -305,6 +306,16 @@ object Strings {
         CAST_SELECT_PROFILE_ON_TV,
         CAST_FAILED,
         CAST_STOP,
+        UPDATE_CURRENT,
+        UPDATE_AVAILABLE,
+        UPDATE_UP_TO_DATE,
+        UPDATE_CHECK,
+        UPDATE_INSTALL,
+        UPDATE_DOWNLOADING,
+        UPDATE_PERMISSION_NEEDED,
+        UPDATE_CHECKING,
+        UPDATE_FAILED,
+        UPDATE_CHANGELOG,
     }
 
     private val polish = mapOf(
@@ -443,6 +454,7 @@ object Strings {
         StringKey.SETTINGS to "Ustawienia",
         StringKey.SETTINGS_TAB_SERVER to "Serwer",
         StringKey.SETTINGS_TAB_API_KEY to "API Key",
+        StringKey.SETTINGS_TAB_UPDATE to "Aktualizacja",
         StringKey.TMDB_API_KEY to "Klucz TMDB API",
         StringKey.TMDB_API_KEY_HINT to "Wklej klucz z themoviedb.org",
         StringKey.TMDB_API_KEY_HELP to "Ranking Top 10 korzysta z TMDB. W bibliotece Jellyfin potrzebne są metadane z ID TMDB.",
@@ -598,6 +610,16 @@ object Strings {
         StringKey.CAST_SELECT_PROFILE_ON_TV to "Dodaj ten profil na TV (Kto ogląda), zostaw aplikację włączoną, potem spróbuj ponownie.",
         StringKey.CAST_FAILED to "Nie udało się rzutować na TV",
         StringKey.CAST_STOP to "Zakończ rzutowanie",
+        StringKey.UPDATE_CURRENT to "Zainstalowana wersja: %s",
+        StringKey.UPDATE_AVAILABLE to "Dostępna nowa wersja: %s",
+        StringKey.UPDATE_UP_TO_DATE to "Masz najnowszą wersję",
+        StringKey.UPDATE_CHECK to "Sprawdź aktualizację",
+        StringKey.UPDATE_INSTALL to "Aktualizuj",
+        StringKey.UPDATE_DOWNLOADING to "Pobieranie… %d%%",
+        StringKey.UPDATE_PERMISSION_NEEDED to "Zezwól na instalację z nieznanych źródeł, a potem wróć i naciśnij Aktualizuj",
+        StringKey.UPDATE_CHECKING to "Sprawdzanie aktualizacji…",
+        StringKey.UPDATE_FAILED to "Nie udało się sprawdzić lub pobrać aktualizacji",
+        StringKey.UPDATE_CHANGELOG to "Zmiany",
     )
 
     private val english = mapOf(
@@ -736,6 +758,7 @@ object Strings {
         StringKey.SETTINGS to "Settings",
         StringKey.SETTINGS_TAB_SERVER to "Server",
         StringKey.SETTINGS_TAB_API_KEY to "API Key",
+        StringKey.SETTINGS_TAB_UPDATE to "Update",
         StringKey.TMDB_API_KEY to "TMDB API key",
         StringKey.TMDB_API_KEY_HINT to "Paste key from themoviedb.org",
         StringKey.TMDB_API_KEY_HELP to "Top 10 uses TMDB rankings. Jellyfin library items need TMDB metadata IDs to match.",
@@ -891,6 +914,16 @@ object Strings {
         StringKey.CAST_SELECT_PROFILE_ON_TV to "Add this profile on the TV (Who's Watching), leave the app open, then try again.",
         StringKey.CAST_FAILED to "Could not cast to TV",
         StringKey.CAST_STOP to "Stop casting",
+        StringKey.UPDATE_CURRENT to "Installed version: %s",
+        StringKey.UPDATE_AVAILABLE to "New version available: %s",
+        StringKey.UPDATE_UP_TO_DATE to "You are up to date",
+        StringKey.UPDATE_CHECK to "Check for update",
+        StringKey.UPDATE_INSTALL to "Update",
+        StringKey.UPDATE_DOWNLOADING to "Downloading… %d%%",
+        StringKey.UPDATE_PERMISSION_NEEDED to "Allow installs from unknown sources, then return and tap Update",
+        StringKey.UPDATE_CHECKING to "Checking for updates…",
+        StringKey.UPDATE_FAILED to "Could not check or download the update",
+        StringKey.UPDATE_CHANGELOG to "Changelog",
     )
 
     fun rowTitle(titleKey: String, lang: AppLanguage = language): String = when (titleKey) {

@@ -1,0 +1,42 @@
+{
+  "MediaSources": [
+    {
+      "Id": "ms-transcode-001",
+      "Container": "mkv",
+      "Name": "4K HEVC TrueHD",
+      "SupportsDirectPlay": false,
+      "SupportsDirectStream": false,
+      "SupportsTranscoding": true,
+      "MediaStreams": [
+        {
+          "Index": 0,
+          "Type": "Video",
+          "Codec": "hevc",
+          "Width": 3840,
+          "Height": 2160,
+          "BitRate": 35000000,
+          "IsDefault": true
+        },
+        {
+          "Index": 1,
+          "Type": "Audio",
+          "Codec": "truehd",
+          "Language": "eng",
+          "DisplayTitle": "English TrueHD 7.1",
+          "Channels": 8,
+          "IsDefault": true
+        },
+        {
+          "Index": 2,
+          "Type": "Subtitle",
+          "Codec": "pgssub",
+          "Language": "eng",
+          "DisplayTitle": "English PGS",
+          "IsExternal": false,
+          "IsDefault": false
+        }
+      ]
+    }
+  ],
+  "PlaySessionId": "play-session-transcode-001"
+}

@@ -49,7 +49,7 @@ class MpvPlaybackEngine(
     private val commandHandler = Handler(commandThread.looper)
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private var mpv: MPVLib? = null
+    @Volatile private var mpv: MPVLib? = null
     private var surfaceView: SurfaceView? = null
     private var pendingLoad: PendingLoad? = null
 
@@ -62,6 +62,7 @@ class MpvPlaybackEngine(
     @Volatile private var cachedUntilMs = 0L
     @Volatile private var paused = false
     @Volatile private var audioLeveling = audioLeveling
+    @Volatile private var pausedForCache = false
 
     private var lastAppliedSelection: EngineTrackSelection? = null
     private var sidecarSubtitleUrl: String? = null
@@ -112,7 +113,22 @@ class MpvPlaybackEngine(
                     paused = value
                     mainHandler.post { listener?.onPlayingChanged(!value) }
                 }
-                "eof-reached" -> if (value) mainHandler.post { listener?.onEnded() }
+                "paused-for-cache" -> {
+                    pausedForCache = value
+                }
+                "eof-reached" -> if (value) {
+                    // Mid-stream network drops must not look like a clean end (would mark watched
+                    // and auto-advance). Prefer the last transport error from libmpv logs.
+                    val streamError = lastStreamError
+                    if (streamError != null &&
+                        (streamError.kind == PlaybackFailureKind.Network ||
+                            streamError.kind == PlaybackFailureKind.Server)
+                    ) {
+                        mainHandler.post { listener?.onError(streamError) }
+                    } else {
+                        mainHandler.post { listener?.onEnded() }
+                    }
+                }
             }
         }
 
@@ -121,8 +137,18 @@ class MpvPlaybackEngine(
         override fun event(eventId: Int) {
             when (eventId) {
                 MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> onFileLoaded()
-                MPVLib.MpvEvent.MPV_EVENT_END_FILE -> if (!fileLoaded) {
-                    reportOpenFailure()
+                MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
+                    if (!fileLoaded) {
+                        reportOpenFailure()
+                    } else {
+                        val streamError = lastStreamError
+                        if (streamError != null &&
+                            (streamError.kind == PlaybackFailureKind.Network ||
+                                streamError.kind == PlaybackFailureKind.Server)
+                        ) {
+                            mainHandler.post { listener?.onError(streamError) }
+                        }
+                    }
                 }
             }
         }
@@ -329,6 +355,7 @@ class MpvPlaybackEngine(
         observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         observeProperty("demuxer-cache-time", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+        observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
     }
 

@@ -38,6 +38,8 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.hls)
     implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.datasource.okhttp)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // libmpv declares minSdk 26; the MPV engine is gated behind a runtime API check so the
     // module can stay on 24. See the tools:overrideLibrary entries in the app manifests.

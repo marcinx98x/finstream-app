@@ -2613,8 +2613,14 @@ class PlaybackRepository(
         val forceTranscode = playbackMode == PlaybackMode.FORCE_TRANSCODE ||
             forceTranscodeForDecoder ||
             forceResolutionLimit
-        val canDirectPlay = !forceTranscode &&
-            (mediaSource.supportsDirectPlay || mediaSource.supportsDirectStream)
+        // Static=true raw file URLs are only safe for true DirectPlay. DirectStream needs remux/HLS.
+        val canDirectPlay = !forceTranscode && mediaSource.supportsDirectPlay
+        if (playbackMode == PlaybackMode.DIRECT_ONLY &&
+            !forceVideoTranscode &&
+            !mediaSource.supportsDirectPlay
+        ) {
+            error("Direct play is not available for this title on this device")
+        }
         val trailerUseTranscode = needsTrailerTranscode &&
             trailerStrategy != TrailerPlaybackStrategy.Direct &&
             trailerStrategy != TrailerPlaybackStrategy.StandardMoviePath

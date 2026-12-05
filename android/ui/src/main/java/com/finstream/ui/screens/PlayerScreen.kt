@@ -22,9 +22,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -64,7 +66,6 @@ import com.finstream.designsystem.theme.FinStreamColors
 import com.finstream.ui.components.PlayerImmersiveSystemUiEffect
 import com.finstream.shared.i18n.S
 import com.finstream.shared.i18n.Strings
-import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
@@ -86,7 +87,6 @@ fun PlayerScreen(
     } else {
         state.showTracksMenu
     }
-    val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
     val playPauseFocusRequester = remember { FocusRequester() }
@@ -162,10 +162,22 @@ fun PlayerScreen(
 
     val audioLevelingPreference: AudioLevelingPreference = koinInject()
     val audioLeveling by audioLevelingPreference.mode.collectAsState()
-    val engine: PlaybackEngine = remember(state.activeEngine) {
+    val allowInsecureCertificates = remember {
+        runCatching {
+            org.koin.core.context.GlobalContext.get()
+                .get<com.finstream.shared.session.SessionManager>()
+                .currentSession()
+                ?.allowInsecureCertificates == true
+        }.getOrDefault(false)
+    }
+    val engine: PlaybackEngine = remember(state.activeEngine, allowInsecureCertificates) {
         when (state.activeEngine) {
             ActivePlaybackEngine.Mpv -> MpvPlaybackEngine(context, audioLeveling)
-            ActivePlaybackEngine.Exo -> ExoPlaybackEngine(context, audioLeveling)
+            ActivePlaybackEngine.Exo -> ExoPlaybackEngine(
+                context = context,
+                audioLeveling = audioLeveling,
+                allowInsecureCertificates = allowInsecureCertificates,
+            )
         }
     }
 
@@ -261,7 +273,10 @@ fun PlayerScreen(
         Modifier
     }
 
+    var exitingPlayer by remember { mutableStateOf(false) }
     fun exitPlayer() {
+        if (exitingPlayer) return
+        exitingPlayer = true
         viewModel.onPlayerLeaving()
         com.finstream.android.core.pip.PhonePipSession.active = false
         engine.pause()
@@ -271,10 +286,25 @@ fun PlayerScreen(
             durationMs = duration,
             bufferedProgress = state.bufferedProgress,
         )
-        coroutineScope.launch {
-            viewModel.flushPlaybackProgress()
-            onBack()
+        viewModel.flushPlaybackProgressAsync()
+        onBack()
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, engine) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                // Home / app switch: pause audio so TV/phone does not keep playing in background
+                // (unless phone PiP is active).
+                val inPip = com.finstream.android.core.pip.PhonePipSession.active
+                if (!inPip) {
+                    engine.pause()
+                    viewModel.pausePlayback()
+                }
+            }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(state.exitAfterPlaybackEnd) {

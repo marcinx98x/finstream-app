@@ -25,6 +25,7 @@ public sealed class Top10CacheStore
     private string? _cachePath;
     private Top10CacheFile _cache = new();
     private bool _loaded;
+    private bool _dirty;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Top10CacheStore"/> class.
@@ -128,9 +129,28 @@ public sealed class Top10CacheStore
     }
 
     /// <summary>
+    /// True when the scope has never been refreshed or is older than <paramref name="maxAge"/>.
+    /// Empty ItemIds with a fresh UpdatedAt do not need refresh.
+    /// </summary>
+    public bool NeedsRefresh(Top10Scope scope, TimeSpan maxAge)
+    {
+        lock (_gate)
+        {
+            EnsureLoadedUnlocked();
+            var updatedAt = GetMutable(scope).UpdatedAt;
+            if (updatedAt is null)
+            {
+                return true;
+            }
+
+            return DateTime.UtcNow - updatedAt.Value > maxAge;
+        }
+    }
+
+    /// <summary>
     /// Replaces the snapshot for <paramref name="scope"/>.
     /// </summary>
-    public void Set(Top10Scope scope, IReadOnlyList<Guid> itemIds, DateTime updatedAtUtc)
+    public void Set(Top10Scope scope, IReadOnlyList<Guid> itemIds, DateTime updatedAtUtc, bool persistImmediately = true)
     {
         lock (_gate)
         {
@@ -144,7 +164,30 @@ public sealed class Top10CacheStore
             }
 
             target.UpdatedAt = updatedAtUtc;
+            _dirty = true;
+            if (persistImmediately)
+            {
+                SaveUnlocked();
+                _dirty = false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes dirty in-memory state to disk (atomic tmp → move).
+    /// </summary>
+    public void Flush()
+    {
+        lock (_gate)
+        {
+            EnsureLoadedUnlocked();
+            if (!_dirty)
+            {
+                return;
+            }
+
             SaveUnlocked();
+            _dirty = false;
         }
     }
 
@@ -219,7 +262,9 @@ public sealed class Top10CacheStore
         try
         {
             var json = JsonSerializer.Serialize(_cache, JsonOptions);
-            File.WriteAllText(_cachePath, json);
+            var tmp = _cachePath + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, _cachePath, overwrite: true);
         }
         catch (Exception ex)
         {

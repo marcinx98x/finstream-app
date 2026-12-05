@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/3/trending/all/day"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "page": 1,
+      "results": [
+        { "id": 550, "media_type": "movie", "title": "Fight Club" },
+        { "id": 1396, "media_type": "tv", "name": "Breaking Bad" }
+      ]
+    }
+  }
+}

@@ -89,15 +89,9 @@ class AuthRepository(
     ): AuthenticationResult {
         val resolvedUrl = testServerConnection(serverUrl, allowInsecureCertificates).url
         val deviceId = sessionStorage.getDeviceId()
-        sessionStorage.saveAllowInsecureCertificates(allowInsecureCertificates)
+        // Trust mode is needed for the auth call; persist server/profile only after success
+        // so a wrong password does not overwrite a working SavedServer.
         httpClientProvider.ensureAllowInsecure(allowInsecureCertificates)
-        sessionStorage.saveServer(
-            SavedServer(
-                url = resolvedUrl,
-                name = resolvedUrl,
-                allowInsecureCertificates = allowInsecureCertificates,
-            ),
-        )
         val result = apiClient.authenticateByName(
             serverUrl = resolvedUrl,
             username = username,
@@ -106,6 +100,14 @@ class AuthRepository(
             clientName = clientName,
             deviceName = deviceName,
             clientVersion = clientVersion,
+        )
+        sessionStorage.saveAllowInsecureCertificates(allowInsecureCertificates)
+        sessionStorage.saveServer(
+            SavedServer(
+                url = resolvedUrl,
+                name = resolvedUrl,
+                allowInsecureCertificates = allowInsecureCertificates,
+            ),
         )
         val serverSession = ServerSession(
             serverUrl = resolvedUrl,

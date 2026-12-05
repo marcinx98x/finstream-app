@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/3/movie/popular"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "page": 1,
+      "results": [
+        { "id": 603, "title": "The Matrix" },
+        { "id": 27205, "title": "Inception" }
+      ]
+    }
+  }
+}

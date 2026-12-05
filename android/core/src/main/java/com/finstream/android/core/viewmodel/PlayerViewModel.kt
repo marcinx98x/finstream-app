@@ -38,7 +38,10 @@ import com.finstream.shared.playback.TrickplayResolver
 import com.finstream.shared.playback.resolveTrickplayManifestSource
 import com.finstream.shared.playback.resolveOutroWindow
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,8 +49,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "PlayerViewModel"
+
+/** Survives ViewModel clearance so stop/progress reports can still reach the server. */
+private val playerReportScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 enum class SkipSegmentType {
     Intro,
@@ -607,7 +614,7 @@ class PlayerViewModel(
             launch {
                 val nextEpisode = item.seriesId?.let { seriesId ->
                     if (item.type == JellyfinItemType.Episode) {
-                        playbackRepository.getNextEpisode(seriesId, itemId)
+                        runCatching { playbackRepository.getNextEpisode(seriesId, itemId) }.getOrNull()
                     } else {
                         null
                     }
@@ -1793,32 +1800,47 @@ class PlayerViewModel(
         return title to subtitle
     }
 
-    suspend fun flushPlaybackProgress() {
+    /**
+     * Fire-and-forget stop report. Callers that need to leave the screen immediately
+     * (Back) should not await this — offline flush must not block navigation.
+     */
+    fun flushPlaybackProgressAsync() {
         if (progressFlushed || isDirectStream) return
         progressJob?.cancel()
         val stream = _uiState.value.stream ?: return
         if (stream.itemId.isBlank()) return
-        val reported = runCatching {
-            playbackRepository.reportStopped(
-                itemId = stream.itemId,
-                mediaSourceId = stream.mediaSourceId,
-                playSessionId = stream.playSessionId,
-                positionTicks = currentPositionTicks,
-            )
-        }.isSuccess
-        if (reported) {
-            playbackProgressSync?.clearProgress(stream.itemId)
-            playbackProgressSync?.cacheLocalPosition(stream.itemId, currentPositionTicks)
-            progressFlushed = true
-            libraryRepository.invalidateHomeSharedSnapshot()
-            // Let Jellyfin commit UserData before the next /Items/Resume fetch.
-            delay(400)
-            tvHomeScreenBridge.requestSync()
-        } else if (isLocalDownloadPlayback) {
-            playbackProgressSync?.rememberProgress(stream.itemId, currentPositionTicks)
-            progressFlushed = true
-            libraryRepository.invalidateHomeSharedSnapshot()
+        if (progressFlushed) return
+        val itemId = stream.itemId
+        val mediaSourceId = stream.mediaSourceId
+        val playSessionId = stream.playSessionId
+        val positionTicks = currentPositionTicks
+        val localDownload = isLocalDownloadPlayback
+        progressFlushed = true
+        playerReportScope.launch {
+            val reported = withTimeoutOrNull(3_000L) {
+                runCatching {
+                    playbackRepository.reportStopped(
+                        itemId = itemId,
+                        mediaSourceId = mediaSourceId,
+                        playSessionId = playSessionId,
+                        positionTicks = positionTicks,
+                    )
+                }.getOrDefault(false)
+            } == true
+            if (reported) {
+                playbackProgressSync?.clearProgress(itemId)
+                playbackProgressSync?.cacheLocalPosition(itemId, positionTicks)
+                libraryRepository.invalidateHomeSharedSnapshot()
+                tvHomeScreenBridge.requestSync()
+            } else if (localDownload) {
+                playbackProgressSync?.rememberProgress(itemId, positionTicks)
+                libraryRepository.invalidateHomeSharedSnapshot()
+            }
         }
+    }
+
+    suspend fun flushPlaybackProgress() {
+        flushPlaybackProgressAsync()
     }
 
     private fun startProgressReporting(itemId: String, stream: PlaybackStream) {
@@ -1856,7 +1878,6 @@ class PlayerViewModel(
         if (remotePlayerBridge?.controller != null) {
             remotePlayerBridge.controller = null
         }
-        super.onCleared()
         cancelServerReconnect()
         loadJob?.cancel()
         progressJob?.cancel()
@@ -1864,26 +1885,10 @@ class PlayerViewModel(
         seekHintJob?.cancel()
         endOfFileWatchdogJob?.cancel()
         resetSkipPillGates()
-        if (isDirectStream || progressFlushed) return
-        val stream = _uiState.value.stream ?: return
-        if (stream.itemId.isBlank()) return
-        viewModelScope.launch {
-            val reported = runCatching {
-                playbackRepository.reportStopped(
-                    itemId = stream.itemId,
-                    mediaSourceId = stream.mediaSourceId,
-                    playSessionId = stream.playSessionId,
-                    positionTicks = currentPositionTicks,
-                )
-            }.isSuccess
-            if (reported) {
-                playbackProgressSync?.clearProgress(stream.itemId)
-                playbackProgressSync?.cacheLocalPosition(stream.itemId, currentPositionTicks)
-                tvHomeScreenBridge.requestSync()
-            } else if (isLocalDownloadPlayback) {
-                playbackProgressSync?.rememberProgress(stream.itemId, currentPositionTicks)
-            }
+        if (!isDirectStream && !progressFlushed) {
+            flushPlaybackProgressAsync()
         }
+        super.onCleared()
     }
 }
 

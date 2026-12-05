@@ -8,6 +8,7 @@ namespace Jellyfin.Plugin.FinStream.Services;
 /// <summary>
 /// Shared Top10 cache + refresh construction for HTTP and scheduled task.
 /// No plugin DI — callers pass Jellyfin host services.
+/// Process-wide singleton: one refresh service so SemaphoreSlim gates are effective.
 /// </summary>
 public static class Top10ServiceFactory
 {
@@ -15,9 +16,10 @@ public static class Top10ServiceFactory
     private static Top10CacheStore? SharedCache;
     private static MovieCollectionCacheStore? SharedCollectionCache;
     private static MovieCollectionCacheStore? SharedSeriesCollectionCache;
+    private static Top10RefreshService? SharedRefresh;
 
     /// <summary>
-    /// Creates (or reuses) the process-wide cache and a fresh refresh service.
+    /// Creates (or reuses) the process-wide cache and refresh service.
     /// </summary>
     public static bool TryCreate(
         IApplicationPaths? paths,
@@ -38,8 +40,6 @@ public static class Top10ServiceFactory
         }
 
         logger = loggerFactory.CreateLogger("Jellyfin.Plugin.FinStream.Top10");
-        MovieCollectionCacheStore collectionCache;
-        MovieCollectionCacheStore seriesCollectionCache;
         lock (CacheGate)
         {
             SharedCache ??= new Top10CacheStore(paths, loggerFactory.CreateLogger<Top10CacheStore>());
@@ -50,23 +50,19 @@ public static class Top10ServiceFactory
                 paths,
                 loggerFactory.CreateLogger<MovieCollectionCacheStore>(),
                 "series-collections-cache-v4.json");
+            SharedRefresh ??= new Top10RefreshService(
+                new TmdbHttpClient(httpFactory, loggerFactory.CreateLogger<TmdbHttpClient>()),
+                new TvdbHttpClient(httpFactory, loggerFactory.CreateLogger<TvdbHttpClient>()),
+                new LibraryTmdbMatcher(library, loggerFactory.CreateLogger<LibraryTmdbMatcher>()),
+                SharedCache,
+                SharedCollectionCache,
+                SharedSeriesCollectionCache,
+                library,
+                loggerFactory.CreateLogger<Top10RefreshService>());
             cache = SharedCache;
-            collectionCache = SharedCollectionCache;
-            seriesCollectionCache = SharedSeriesCollectionCache;
+            refresh = SharedRefresh;
         }
 
-        var tmdb = new TmdbHttpClient(httpFactory, loggerFactory.CreateLogger<TmdbHttpClient>());
-        var tvdb = new TvdbHttpClient(httpFactory, loggerFactory.CreateLogger<TvdbHttpClient>());
-        var matcher = new LibraryTmdbMatcher(library, loggerFactory.CreateLogger<LibraryTmdbMatcher>());
-        refresh = new Top10RefreshService(
-            tmdb,
-            tvdb,
-            matcher,
-            cache,
-            collectionCache,
-            seriesCollectionCache,
-            library,
-            loggerFactory.CreateLogger<Top10RefreshService>());
         return true;
     }
 }

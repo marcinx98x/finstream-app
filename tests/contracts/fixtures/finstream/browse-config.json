@@ -1,0 +1,32 @@
+{
+  "homeSlots": [
+    { "kind": "ContinueWatching" },
+    { "kind": "None" },
+    { "kind": "BecauseYouWatched" },
+    { "kind": "Top10" },
+    { "kind": "TopRated" },
+    { "kind": "Uhd" },
+    { "kind": "New" },
+    { "kind": "Country", "countryName": "poland" },
+    { "kind": "Documentaries" },
+    { "kind": "GenreAuto" }
+  ],
+  "moviesSlots": [
+    { "kind": "ContinueWatching" },
+    { "kind": "Top10" },
+    { "kind": "NewMovies" },
+    { "kind": "RecentlyAdded" },
+    { "kind": "Country", "countryName": "poland" },
+    { "kind": "Documentaries" },
+    { "kind": "GenreAuto" }
+  ],
+  "seriesSlots": [
+    { "kind": "ContinueWatching" },
+    { "kind": "Top10" },
+    { "kind": "NewSeries" },
+    { "kind": "RecentlyAdded" },
+    { "kind": "Country", "countryName": "poland" },
+    { "kind": "Documentaries" },
+    { "kind": "GenreAuto" }
+  ]
+}

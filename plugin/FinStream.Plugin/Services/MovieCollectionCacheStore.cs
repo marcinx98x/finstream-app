@@ -34,6 +34,7 @@ public sealed class MovieCollectionCacheStore
     private string? _cachePath;
     private MovieCollectionCacheFile _cache = new();
     private bool _loaded;
+    private bool _dirty;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MovieCollectionCacheStore"/> class.
@@ -67,6 +68,7 @@ public sealed class MovieCollectionCacheStore
     /// Empty <see cref="CollectionSnapshot.ItemIds"/> means no franchise (negative cache).
     /// When <paramref name="maxNegativeAge"/> is set, negatives older than that are dropped so
     /// library growth (e.g. adding a second series) can re-resolve.
+    /// Expired negatives are evicted from memory only — no disk write on the read path.
     /// </summary>
     public CollectionSnapshot? TryGetByItemId(Guid itemId, TimeSpan? maxNegativeAge = null)
     {
@@ -87,7 +89,6 @@ public sealed class MovieCollectionCacheStore
                 {
                     _cache.ItemToCollectionId.Remove(key);
                     _cache.NegativeUpdatedAt.Remove(key);
-                    SaveUnlocked();
                     return null;
                 }
 
@@ -95,7 +96,6 @@ public sealed class MovieCollectionCacheStore
                 if (maxNegativeAge is not null && !_cache.NegativeUpdatedAt.ContainsKey(key))
                 {
                     _cache.ItemToCollectionId.Remove(key);
-                    SaveUnlocked();
                     return null;
                 }
 
@@ -118,7 +118,12 @@ public sealed class MovieCollectionCacheStore
     /// <summary>
     /// Stores a resolved collection (or a negative result) and maps every member item to it.
     /// </summary>
-    public void Set(Guid requestedItemId, int collectionId, string title, IReadOnlyList<string> itemIds)
+    public void Set(
+        Guid requestedItemId,
+        int collectionId,
+        string title,
+        IReadOnlyList<string> itemIds,
+        bool persistImmediately = true)
     {
         lock (_gate)
         {
@@ -129,7 +134,7 @@ public sealed class MovieCollectionCacheStore
             {
                 _cache.ItemToCollectionId[requestedKey] = NoCollectionId;
                 _cache.NegativeUpdatedAt[requestedKey] = now;
-                SaveUnlocked();
+                MarkDirtyAndMaybePersist(persistImmediately);
                 return;
             }
 
@@ -149,7 +154,25 @@ public sealed class MovieCollectionCacheStore
 
             _cache.ItemToCollectionId[requestedKey] = collectionId;
             _cache.NegativeUpdatedAt.Remove(requestedKey);
+            MarkDirtyAndMaybePersist(persistImmediately);
+        }
+    }
+
+    /// <summary>
+    /// Writes dirty in-memory state to disk (atomic tmp → move).
+    /// </summary>
+    public void Flush()
+    {
+        lock (_gate)
+        {
+            EnsureLoadedUnlocked();
+            if (!_dirty)
+            {
+                return;
+            }
+
             SaveUnlocked();
+            _dirty = false;
         }
     }
 
@@ -181,6 +204,16 @@ public sealed class MovieCollectionCacheStore
                 .Take(take)
                 .Select(Clone)
                 .ToList();
+        }
+    }
+
+    private void MarkDirtyAndMaybePersist(bool persistImmediately)
+    {
+        _dirty = true;
+        if (persistImmediately)
+        {
+            SaveUnlocked();
+            _dirty = false;
         }
     }
 
@@ -247,7 +280,9 @@ public sealed class MovieCollectionCacheStore
         try
         {
             var json = JsonSerializer.Serialize(_cache, JsonOptions);
-            File.WriteAllText(_cachePath, json);
+            var tmp = _cachePath + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, _cachePath, overwrite: true);
         }
         catch (Exception ex)
         {

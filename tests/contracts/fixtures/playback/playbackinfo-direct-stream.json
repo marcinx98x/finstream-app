@@ -1,0 +1,32 @@
+{
+  "MediaSources": [
+    {
+      "Id": "ms-dstream-001",
+      "Container": "mkv",
+      "Name": "1080p H.264 remux",
+      "SupportsDirectPlay": false,
+      "SupportsDirectStream": true,
+      "SupportsTranscoding": true,
+      "MediaStreams": [
+        {
+          "Index": 0,
+          "Type": "Video",
+          "Codec": "h264",
+          "Width": 1920,
+          "Height": 1080,
+          "BitRate": 12000000,
+          "IsDefault": true
+        },
+        {
+          "Index": 1,
+          "Type": "Audio",
+          "Codec": "ac3",
+          "Language": "eng",
+          "Channels": 6,
+          "IsDefault": true
+        }
+      ]
+    }
+  ],
+  "PlaySessionId": "play-session-dstream-001"
+}

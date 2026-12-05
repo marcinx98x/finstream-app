@@ -1,0 +1,30 @@
+{
+  "genres": [
+    {
+      "key": "tmdb:35",
+      "displayName": "Komedia",
+      "labels": {
+        "en": "Comedy",
+        "pl": "Komedia"
+      },
+      "names": ["Komedia", "Comedy"],
+      "aliases": ["Komedia", "Comedy", "comedy"],
+      "movieCount": 42,
+      "seriesCount": 12,
+      "matched": true
+    },
+    {
+      "key": "tmdb:28",
+      "displayName": "Akcja",
+      "labels": {
+        "en": "Action",
+        "pl": "Akcja"
+      },
+      "names": ["Akcja", "Action"],
+      "aliases": ["Akcja", "Action"],
+      "movieCount": 55,
+      "seriesCount": 8,
+      "matched": true
+    }
+  ]
+}

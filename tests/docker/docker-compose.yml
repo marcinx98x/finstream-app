@@ -1,0 +1,39 @@
+# FinStream integration smoke stack.
+# Plugin drop-in is mounted from ../../plugin/FinStream (build via plugin/pack.ps1 first).
+#
+# Usage:
+#   docker compose -f tests/docker/docker-compose.yml up -d
+#   pwsh -File tests/docker/smoke.ps1
+#   docker compose -f tests/docker/docker-compose.yml down -v
+
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:10.11.11
+    container_name: finstream-jellyfin-test
+    ports:
+      - "8096:8096"
+    volumes:
+      - jellyfin-config:/config
+      - jellyfin-cache:/cache
+      - ../../plugin/FinStream:/config/plugins/FinStream:ro
+    environment:
+      - JELLYFIN_PublishedServerUrl=http://localhost:8096
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8096/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+  wiremock:
+    image: wiremock/wiremock:3.9.1
+    container_name: finstream-wiremock-test
+    ports:
+      - "8089:8080"
+    volumes:
+      - ./wiremock/mappings:/home/wiremock/mappings:ro
+    command: ["--global-response-templating", "--verbose"]
+
+volumes:
+  jellyfin-config:
+  jellyfin-cache:

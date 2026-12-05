@@ -1,0 +1,42 @@
+{
+  "MediaSources": [
+    {
+      "Id": "ms-direct-001",
+      "Container": "mp4",
+      "Name": "1080p H.264 AAC",
+      "SupportsDirectPlay": true,
+      "SupportsDirectStream": true,
+      "SupportsTranscoding": true,
+      "MediaStreams": [
+        {
+          "Index": 0,
+          "Type": "Video",
+          "Codec": "h264",
+          "Width": 1920,
+          "Height": 1080,
+          "BitRate": 8000000,
+          "IsDefault": true
+        },
+        {
+          "Index": 1,
+          "Type": "Audio",
+          "Codec": "aac",
+          "Language": "pol",
+          "DisplayTitle": "Polish AAC",
+          "Channels": 2,
+          "IsDefault": true
+        },
+        {
+          "Index": 2,
+          "Type": "Subtitle",
+          "Codec": "srt",
+          "Language": "pol",
+          "DisplayTitle": "Polish",
+          "IsExternal": true,
+          "IsDefault": false
+        }
+      ]
+    }
+  ],
+  "PlaySessionId": "play-session-direct-001"
+}

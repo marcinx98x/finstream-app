@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -13,18 +14,20 @@ namespace Jellyfin.Plugin.FinStream.Services;
 
 /// <summary>
 /// TheTVDB v4 client for official franchise lists (series universes).
+/// Token state is process-wide so per-request client instances share login.
 /// </summary>
 public sealed class TvdbHttpClient
 {
     private const string BaseUrl = "https://api4.thetvdb.com/v4";
 
+    private static readonly SemaphoreSlim TokenGate = new(1, 1);
+    private static string? SharedToken;
+    private static string? SharedTokenCredentials;
+    private static string? SharedFailedCredentials;
+    private static bool SharedLoggedLoginFailure;
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<TvdbHttpClient> _logger;
-    private readonly SemaphoreSlim _tokenGate = new(1, 1);
-    private string? _token;
-    private string? _tokenCredentials;
-    private string? _failedCredentials;
-    private bool _loggedLoginFailure;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TvdbHttpClient"/> class.
@@ -175,21 +178,43 @@ public sealed class TvdbHttpClient
             return default;
         }
 
-        var client = _httpClientFactory.CreateClient(nameof(TvdbHttpClient));
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{BaseUrl}{path}");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
+        try
         {
-            _logger.LogWarning(
-                "TVDB request failed: {StatusCode} path={Path}",
-                (int)response.StatusCode,
-                path);
+            return await ExternalApiGate.RunAsync(
+                    async ct =>
+                    {
+                        var client = _httpClientFactory.CreateClient(nameof(TvdbHttpClient));
+                        using var request = new HttpRequestMessage(HttpMethod.Get, $"{BaseUrl}{path}");
+                        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                        using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
+                        if (ExternalApiGate.IsTransientStatus(response.StatusCode))
+                        {
+                            throw new HttpRequestException(
+                                $"Transient TVDB {(int)response.StatusCode}",
+                                null,
+                                response.StatusCode);
+                        }
+
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            _logger.LogWarning(
+                                "TVDB request failed: {StatusCode} path={Path}",
+                                (int)response.StatusCode,
+                                path);
+                            return default;
+                        }
+
+                        return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct)
+                            .ConfigureAwait(false);
+                    },
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "TVDB request failed path={Path}", path);
             return default;
         }
-
-        return await response.Content.ReadFromJsonAsync<T>(cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
     }
 
     private async Task<string?> EnsureTokenAsync(string apiKey, CancellationToken cancellationToken)
@@ -201,75 +226,104 @@ public sealed class TvdbHttpClient
         }
 
         var credentials = CredentialsKey(apiKey, pin);
-        if (!string.IsNullOrWhiteSpace(_token) &&
-            string.Equals(_tokenCredentials, credentials, StringComparison.Ordinal))
+        if (!string.IsNullOrWhiteSpace(SharedToken) &&
+            string.Equals(SharedTokenCredentials, credentials, StringComparison.Ordinal))
         {
-            return _token;
+            return SharedToken;
         }
 
-        if (string.Equals(_failedCredentials, credentials, StringComparison.Ordinal))
+        if (string.Equals(SharedFailedCredentials, credentials, StringComparison.Ordinal))
         {
             return null;
         }
 
-        await _tokenGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await TokenGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!string.IsNullOrWhiteSpace(_token) &&
-                string.Equals(_tokenCredentials, credentials, StringComparison.Ordinal))
+            if (!string.IsNullOrWhiteSpace(SharedToken) &&
+                string.Equals(SharedTokenCredentials, credentials, StringComparison.Ordinal))
             {
-                return _token;
+                return SharedToken;
             }
 
-            if (string.Equals(_failedCredentials, credentials, StringComparison.Ordinal))
+            if (string.Equals(SharedFailedCredentials, credentials, StringComparison.Ordinal))
             {
                 return null;
             }
 
-            var client = _httpClientFactory.CreateClient(nameof(TvdbHttpClient));
-            using var response = await client.PostAsJsonAsync(
-                    $"{BaseUrl}/login",
-                    new TvdbLoginRequest { ApiKey = apiKey, Pin = pin },
-                    cancellationToken)
-                .ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
+            try
             {
-                var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                if (!_loggedLoginFailure)
-                {
-                    _loggedLoginFailure = true;
-                    _logger.LogWarning(
-                        "TVDB login failed: {StatusCode} body={Body}",
-                        (int)response.StatusCode,
-                        Truncate(body, 300));
-                }
+                var payload = await ExternalApiGate.RunAsync(
+                        async ct =>
+                        {
+                            var client = _httpClientFactory.CreateClient(nameof(TvdbHttpClient));
+                            using var response = await client.PostAsJsonAsync(
+                                    $"{BaseUrl}/login",
+                                    new TvdbLoginRequest { ApiKey = apiKey, Pin = pin },
+                                    ct)
+                                .ConfigureAwait(false);
 
-                _failedCredentials = credentials;
-                _token = null;
-                _tokenCredentials = null;
+                            if (ExternalApiGate.IsTransientStatus(response.StatusCode))
+                            {
+                                throw new HttpRequestException(
+                                    $"Transient TVDB login {(int)response.StatusCode}",
+                                    null,
+                                    response.StatusCode);
+                            }
+
+                            if (!response.IsSuccessStatusCode)
+                            {
+                                var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                                if (!SharedLoggedLoginFailure)
+                                {
+                                    SharedLoggedLoginFailure = true;
+                                    _logger.LogWarning(
+                                        "TVDB login failed: {StatusCode} body={Body}",
+                                        (int)response.StatusCode,
+                                        Truncate(body, 300));
+                                }
+
+                                // Only permanent-fail credentials on auth errors — not on 5xx.
+                                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                                {
+                                    SharedFailedCredentials = credentials;
+                                }
+
+                                SharedToken = null;
+                                SharedTokenCredentials = null;
+                                return (string?)null;
+                            }
+
+                            var login = await response.Content
+                                .ReadFromJsonAsync<TvdbData<TvdbLoginData>>(cancellationToken: ct)
+                                .ConfigureAwait(false);
+                            var token = login?.Data?.Token;
+                            if (string.IsNullOrWhiteSpace(token))
+                            {
+                                _logger.LogWarning("TVDB login returned an empty token");
+                                return null;
+                            }
+
+                            SharedToken = token;
+                            SharedTokenCredentials = credentials;
+                            SharedFailedCredentials = null;
+                            SharedLoggedLoginFailure = false;
+                            return SharedToken;
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                return payload;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "TVDB login request failed");
                 return null;
             }
-
-            var payload = await response.Content
-                .ReadFromJsonAsync<TvdbData<TvdbLoginData>>(cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
-            var token = payload?.Data?.Token;
-            if (string.IsNullOrWhiteSpace(token))
-            {
-                _logger.LogWarning("TVDB login returned an empty token");
-                _failedCredentials = credentials;
-                return null;
-            }
-
-            _token = token;
-            _tokenCredentials = credentials;
-            _failedCredentials = null;
-            _loggedLoginFailure = false;
-            return _token;
         }
         finally
         {
-            _tokenGate.Release();
+            TokenGate.Release();
         }
     }
 

@@ -2,6 +2,7 @@ package com.finstream.android.core.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.finstream.android.core.network.AndroidConnectivityMonitor
 import com.finstream.designsystem.components.PosterItem
 import com.finstream.shared.i18n.S
 import com.finstream.shared.i18n.Strings
@@ -21,6 +22,7 @@ import com.finstream.shared.repository.AuthRepository
 import com.finstream.shared.repository.LibraryRepository
 import com.finstream.shared.repository.TrailerRepository
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 
@@ -29,6 +31,7 @@ class BrowseViewModel(
     private val trailerRepository: TrailerRepository,
     authRepository: AuthRepository,
     snapshotCache: BrowseSnapshotCache,
+    connectivityMonitor: AndroidConnectivityMonitor,
 ) : ViewModel() {
     private val browseExceptionHandler = CoroutineExceptionHandler { _, _ -> }
     private val controller = BrowseController(
@@ -41,13 +44,34 @@ class BrowseViewModel(
     val uiState = controller.uiState
 
     private val libraryRepository = libraryRepository
-    private val previewClipCache = mutableMapOf<String, PreviewClipSource?>()
+    private val previewClipCache =
+        object : LinkedHashMap<String, PreviewClipSource?>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PreviewClipSource?>?): Boolean =
+                size > PREVIEW_CLIP_CACHE_MAX
+        }
+
+    private var lastKnownSection: BrowseSection = BrowseSection.Home
+
+    init {
+        viewModelScope.launch {
+            // Skip the initial emission; only react when connectivity flips back online.
+            connectivityMonitor.onlineUpdates().drop(1).collect { online ->
+                if (online) {
+                    controller.clearBrowseCache()
+                    controller.load(lastKnownSection)
+                }
+            }
+        }
+    }
 
     fun onReloadKey(reloadKey: Int) = controller.onReloadKey(reloadKey)
 
     fun clearBrowseCache() = controller.clearBrowseCache()
 
-    fun load(section: BrowseSection) = controller.load(section)
+    fun load(section: BrowseSection) {
+        lastKnownSection = section
+        controller.load(section)
+    }
 
     fun toggleFavorite(item: MediaItem) {
         viewModelScope.launch {
@@ -112,8 +136,18 @@ class BrowseViewModel(
         ),
     )
 
-    suspend fun resolveTrailer(itemId: String): PreviewClipSource? = previewClipCache.getOrPut(itemId) {
-        trailerRepository.resolvePreviewClipByItemId(itemId)
+    suspend fun resolveTrailer(itemId: String): PreviewClipSource? {
+        previewClipCache[itemId]?.let { return it }
+        val resolved = runCatching { trailerRepository.resolvePreviewClipByItemId(itemId) }.getOrNull()
+        if (resolved != null) {
+            previewClipCache[itemId] = resolved
+        }
+        // Do not cache null forever — transient failures should retry later.
+        return resolved
+    }
+
+    private companion object {
+        const val PREVIEW_CLIP_CACHE_MAX = 48
     }
 
     fun rowTitle(row: ContentRow): String = Strings.rowDisplayTitle(row)

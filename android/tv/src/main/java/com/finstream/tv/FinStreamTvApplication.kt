@@ -7,6 +7,8 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import com.finstream.android.core.di.appModule
+import com.finstream.android.core.update.AppUpdateChannel
+import com.finstream.android.core.update.AppUpdateConfig
 import com.finstream.shared.cache.AndroidBrowseSnapshotCache
 import com.finstream.shared.di.sharedModule
 import com.finstream.shared.network.AndroidHttpDiskCache
@@ -24,6 +26,7 @@ import okio.Path.Companion.toOkioPath
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
+import org.koin.dsl.module
 
 private const val IMAGE_DISK_CACHE_BYTES = 100L * 1024L * 1024L
 
@@ -49,6 +52,16 @@ class FinStreamTvApplication : Application(), SingletonImageLoader.Factory {
                 ),
                 appModule,
                 tvModule,
+                module {
+                    single {
+                        AppUpdateConfig(
+                            channel = AppUpdateChannel.Tv,
+                            localVersionCode = BuildConfig.VERSION_CODE,
+                            localVersionName = BuildConfig.VERSION_NAME,
+                            fileProviderAuthority = "${BuildConfig.APPLICATION_ID}.update.fileprovider",
+                        )
+                    }
+                },
             )
         }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

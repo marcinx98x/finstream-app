@@ -20,13 +20,21 @@ function Get-GradleVersionName([string]$gradleFile) {
     return [regex]::Match($content, 'versionName = "([^"]+)"').Groups[1].Value
 }
 
+function Get-GradleVersionCode([string]$gradleFile) {
+    $content = Get-Content $gradleFile -Raw
+    return [int][regex]::Match($content, 'versionCode = (\d+)').Groups[1].Value
+}
+
 function Remove-IfExists([string]$path) {
     if (Test-Path $path) { Remove-Item $path -Recurse -Force }
 }
 
 $tvVersion = Get-GradleVersionName "android\tv\build.gradle.kts"
+$tvVersionCode = Get-GradleVersionCode "android\tv\build.gradle.kts"
 $mobileVersion = Get-GradleVersionName "android\app\build.gradle.kts"
+$mobileVersionCode = Get-GradleVersionCode "android\app\build.gradle.kts"
 $pluginVersion = [regex]::Match((Get-Content "plugin\pack.ps1" -Raw), '\$version = "([^"]+)"').Groups[1].Value
+$releaseDownloadBase = "https://github.com/marcinx98x/finstream-app/releases/latest/download"
 
 # Stale outputs from private builds must never be picked up.
 Remove-IfExists "android\tv\build\outputs\apk\debug"
@@ -117,11 +125,35 @@ Write-Host "No local data found." -ForegroundColor Green
 $releaseDir = Join-Path $ProjectRoot "dist\release"
 Remove-IfExists $releaseDir
 New-Item -ItemType Directory -Path $releaseDir | Out-Null
-Copy-Item $tvApk.FullName (Join-Path $releaseDir "FinStream-TV-$tvVersion.apk")
-Copy-Item $mobileApk.FullName (Join-Path $releaseDir "FinStream-Mobile-$mobileVersion.apk")
+$tvApkName = "FinStream-TV-$tvVersion.apk"
+$mobileApkName = "FinStream-Mobile-$mobileVersion.apk"
+Copy-Item $tvApk.FullName (Join-Path $releaseDir $tvApkName)
+Copy-Item $mobileApk.FullName (Join-Path $releaseDir $mobileApkName)
 Copy-Item $msi.FullName (Join-Path $releaseDir "FinStream-PC-$pcVersion.msi")
 Copy-Item $pluginZip.FullName (Join-Path $releaseDir "FinStream-Plugin-$pluginVersion.zip")
+
+$latestJson = @"
+{
+  "mobile": {
+    "versionName": "$mobileVersion",
+    "versionCode": $mobileVersionCode,
+    "apkUrl": "$releaseDownloadBase/$mobileApkName",
+    "changelog": ""
+  },
+  "tv": {
+    "versionName": "$tvVersion",
+    "versionCode": $tvVersionCode,
+    "apkUrl": "$releaseDownloadBase/$tvApkName",
+    "changelog": ""
+  }
+}
+"@
+[System.IO.File]::WriteAllText(
+    (Join-Path $releaseDir "latest.json"),
+    ($latestJson.Trim() + [Environment]::NewLine)
+)
 
 Write-Host ""
 Write-Host "Release artifacts:" -ForegroundColor Green
 Get-ChildItem $releaseDir | ForEach-Object { "  {0}  ({1:N1} MB)" -f $_.Name, ($_.Length / 1MB) }
+Write-Host "Upload APKs + latest.json to a GitHub Release so in-app updates can find them." -ForegroundColor DarkGray

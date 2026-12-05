@@ -1,6 +1,7 @@
 package com.finstream.shared.session
 
 import com.finstream.shared.model.UserDto
+import com.finstream.shared.network.SessionUnauthorizedHandler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -61,10 +62,12 @@ class InMemorySessionManager : SessionManager {
 
     override suspend fun setSession(session: ServerSession) {
         _session.value = session
+        SessionUnauthorizedHandler.updateActiveSession(session.serverUrl, session.accessToken)
     }
 
     override suspend fun clearSession() {
         _session.value = null
+        SessionUnauthorizedHandler.clearActiveSession()
     }
 
     override fun currentSession(): ServerSession? = _session.value

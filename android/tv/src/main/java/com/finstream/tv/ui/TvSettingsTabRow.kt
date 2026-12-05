@@ -33,15 +33,18 @@ import com.finstream.shared.i18n.Strings
 enum class TvSettingsTab {
     Server,
     Playback,
+    Update,
 }
 
 class TvSettingsTabFocusTargets(
     val serverTab: FocusRequester = FocusRequester(),
     val playbackTab: FocusRequester = FocusRequester(),
+    val updateTab: FocusRequester = FocusRequester(),
 ) {
     fun tabFor(tab: TvSettingsTab): FocusRequester = when (tab) {
         TvSettingsTab.Server -> serverTab
         TvSettingsTab.Playback -> playbackTab
+        TvSettingsTab.Update -> updateTab
     }
 }
 
@@ -69,8 +72,17 @@ fun TvSettingsTabRow(
             focusRequester = tabFocusTargets.playbackTab,
             contentEntryFocusRequester = contentEntryFocusRequester,
             leftFocusRequester = tabFocusTargets.serverTab,
-            rightFocusRequester = null,
+            rightFocusRequester = tabFocusTargets.updateTab,
             onSelected = { onTabSelected(TvSettingsTab.Playback) },
+        )
+        SettingsTab(
+            label = S(Strings.StringKey.SETTINGS_TAB_UPDATE),
+            selected = selectedTab == TvSettingsTab.Update,
+            focusRequester = tabFocusTargets.updateTab,
+            contentEntryFocusRequester = contentEntryFocusRequester,
+            leftFocusRequester = tabFocusTargets.playbackTab,
+            rightFocusRequester = null,
+            onSelected = { onTabSelected(TvSettingsTab.Update) },
         )
     }
 }

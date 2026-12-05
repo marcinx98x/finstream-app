@@ -228,6 +228,18 @@ Installing from a USB stick (no adb): copy the file with the highest `vc` from *
 - They append `-RC` to `versionName` and the file name (also visible in the app, e.g. on the TV profile screen).
 - They copy the APK to `dist\`; older files are kept.
 
+### In-app updates (TV + Mobile)
+
+Phone and TV check for newer APKs via Settings → **Update** / **Aktualizacja**. The apps fetch:
+
+`https://github.com/marcinx98x/finstream-app/releases/latest/download/latest.json`
+
+To publish an update:
+
+1. Run `.\scripts\build-release.ps1` — outputs APKs, MSI, plugin zip, and `latest.json` under `dist\release\`.
+2. Create a GitHub Release and upload at least `FinStream-TV-*.apk`, `FinStream-Mobile-*.apk`, and `latest.json` (asset names must match the URLs inside `latest.json`).
+3. On the device, open Settings → Update → **Update** to download and install. The device must allow installs from this app (unknown sources). Updates must be signed with the same key as the installed build.
+
 #### TV — tab loading
 
 After a profile is selected, Home paints tier1 first; Movies / Series / My List hydrate from a DataStore snapshot, and network prefetch starts only after tier1 (semaphore of 2). A shared library index (Top10) and a short Resume/NextUp/Latest cache limit repeated requests. Images: OkHttp disk cache, Coil (memory/disk limits on TV), `format=webp`, poster sizes from `TvBrowseTileMetrics`, prefetch of the lead + neighbours in the active row. Search/browse genres use the plugin's genre catalog (`GET /FinStream/Genres`): spellings of the same genre in any language (e.g. "Crime", "Kryminały", "Crimen") form one entry, and rows query only the names that exist in the library. Without the catalog the apps fall back to a built-in Polish/English table.

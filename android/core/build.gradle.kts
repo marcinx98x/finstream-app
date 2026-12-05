@@ -26,6 +26,7 @@ dependencies {
     implementation(libs.koin.android)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.media)
+    implementation("androidx.core:core-ktx:1.15.0")
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
 }

@@ -115,12 +115,13 @@ class AndroidSessionStorage(
     }
 
     override suspend fun getDeviceId(): String {
-        val prefs = context.dataStore.data.first()
-        val existing = prefs[KEY_DEVICE_ID]
-        if (existing != null) return existing
-        val newId = UUID.randomUUID().toString()
-        context.dataStore.edit { it[KEY_DEVICE_ID] = newId }
-        return newId
+        context.dataStore.edit { prefs ->
+            if (prefs[KEY_DEVICE_ID].isNullOrBlank()) {
+                prefs[KEY_DEVICE_ID] = UUID.randomUUID().toString()
+            }
+        }
+        return context.dataStore.data.first()[KEY_DEVICE_ID]
+            ?: error("Device id missing after DataStore edit")
     }
 
     override suspend fun saveAllowInsecureCertificates(allow: Boolean) {

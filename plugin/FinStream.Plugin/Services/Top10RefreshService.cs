@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -10,6 +11,7 @@ namespace Jellyfin.Plugin.FinStream.Services;
 
 /// <summary>
 /// Refreshes Top 10 caches from TMDB + local library matching (same flow as old FinStream client).
+/// Process-wide gates so per-request factory reuse still serializes external API work.
 /// </summary>
 public sealed class Top10RefreshService
 {
@@ -21,7 +23,20 @@ public sealed class Top10RefreshService
     /// <summary>
     /// Negatives (no universe / &lt;2 library hits) expire so adding spin-offs can re-resolve.
     /// </summary>
-    private static readonly TimeSpan SeriesNegativeCacheTtl = TimeSpan.FromHours(12);
+    private static readonly TimeSpan NegativeCacheTtl = TimeSpan.FromHours(12);
+
+    private static readonly TimeSpan ScopeTtl = TimeSpan.FromHours(12);
+    private static readonly TimeSpan RefreshBackoff = TimeSpan.FromMinutes(5);
+
+    private static readonly SemaphoreSlim RefreshGate = new(1, 1);
+    private static readonly SemaphoreSlim CollectionRefreshGate = new(1, 1);
+    private static readonly SemaphoreSlim SeriesCollectionRefreshGate = new(1, 1);
+    private static readonly object BackoffGate = new();
+    private static DateTime? LastFailedOrEmptyAttemptUtc;
+
+    private static readonly ConcurrentDictionary<Guid, Task<IReadOnlyList<string>>> SimilarFlights = new();
+    private static readonly ConcurrentDictionary<Guid, Task<MovieCollectionResolveResult>> MovieCollectionFlights = new();
+    private static readonly ConcurrentDictionary<Guid, Task<MovieCollectionResolveResult>> SeriesCollectionFlights = new();
 
     private readonly TmdbHttpClient _tmdb;
     private readonly TvdbHttpClient _tvdb;
@@ -31,9 +46,6 @@ public sealed class Top10RefreshService
     private readonly MovieCollectionCacheStore _seriesCollectionCache;
     private readonly ILibraryManager _libraryManager;
     private readonly ILogger<Top10RefreshService> _logger;
-    private readonly SemaphoreSlim _refreshGate = new(1, 1);
-    private readonly SemaphoreSlim _collectionRefreshGate = new(1, 1);
-    private readonly SemaphoreSlim _seriesCollectionRefreshGate = new(1, 1);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Top10RefreshService"/> class.
@@ -60,8 +72,9 @@ public sealed class Top10RefreshService
 
     /// <summary>
     /// Refreshes all Top 10 scopes. No-op when TMDB key is missing.
+    /// When <paramref name="force"/> is false, skips work if another caller already refreshed within TTL.
     /// </summary>
-    public async Task RefreshAllAsync(CancellationToken cancellationToken)
+    public async Task RefreshAllAsync(CancellationToken cancellationToken, bool force = true)
     {
         var apiKey = Plugin.Instance?.Configuration.TmdbApiKey?.Trim();
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -70,13 +83,21 @@ public sealed class Top10RefreshService
             return;
         }
 
-        await _refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await RefreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (!force &&
+                !_cache.NeedsRefresh(Top10CacheStore.Top10Scope.Home, ScopeTtl) &&
+                !_cache.NeedsRefresh(Top10CacheStore.Top10Scope.Movies, ScopeTtl) &&
+                !_cache.NeedsRefresh(Top10CacheStore.Top10Scope.Series, ScopeTtl))
+            {
+                return;
+            }
+
             var now = DateTime.UtcNow;
             var movieSeriesIndex = _matcher.BuildIndex(includeMovies: true, includeSeries: true);
-            var movieIndex = _matcher.BuildIndex(includeMovies: true, includeSeries: false);
-            var seriesIndex = _matcher.BuildIndex(includeMovies: false, includeSeries: true);
+            var movieIndex = FilterIndex(movieSeriesIndex, "movie:");
+            var seriesIndex = FilterIndex(movieSeriesIndex, "tv:");
 
             IReadOnlyList<TmdbHttpClient.RankedEntry> trending;
             IReadOnlyList<TmdbHttpClient.RankedEntry> popularMovies;
@@ -90,6 +111,7 @@ public sealed class Top10RefreshService
             catch (Exception ex)
             {
                 _logger.LogError(ex, "FinStream Top10 refresh failed: TMDB request error (cache unchanged)");
+                MarkBackoff();
                 throw;
             }
 
@@ -100,16 +122,27 @@ public sealed class Top10RefreshService
                 popularTv.Count);
 
             var homeIds = LibraryTmdbMatcher.MatchRanked(trending, movieSeriesIndex, Top10Limit);
-            _cache.Set(Top10CacheStore.Top10Scope.Home, homeIds, now);
+            _cache.Set(Top10CacheStore.Top10Scope.Home, homeIds, now, persistImmediately: false);
             WarnIfEmpty("home", trending.Count, movieSeriesIndex.Count, homeIds.Count);
 
             var movieIds = LibraryTmdbMatcher.MatchRanked(popularMovies, movieIndex, Top10Limit);
-            _cache.Set(Top10CacheStore.Top10Scope.Movies, movieIds, now);
+            _cache.Set(Top10CacheStore.Top10Scope.Movies, movieIds, now, persistImmediately: false);
             WarnIfEmpty("movies", popularMovies.Count, movieIndex.Count, movieIds.Count);
 
             var seriesIds = LibraryTmdbMatcher.MatchRanked(popularTv, seriesIndex, Top10Limit);
-            _cache.Set(Top10CacheStore.Top10Scope.Series, seriesIds, now);
+            _cache.Set(Top10CacheStore.Top10Scope.Series, seriesIds, now, persistImmediately: false);
             WarnIfEmpty("series", popularTv.Count, seriesIndex.Count, seriesIds.Count);
+
+            _cache.Flush();
+
+            if (homeIds.Count == 0 && movieIds.Count == 0 && seriesIds.Count == 0)
+            {
+                MarkBackoff();
+            }
+            else
+            {
+                ClearBackoff();
+            }
 
             _logger.LogInformation(
                 "FinStream Top10 refreshed: home={Home}, movies={Movies}, series={Series}",
@@ -119,16 +152,21 @@ public sealed class Top10RefreshService
         }
         finally
         {
-            _refreshGate.Release();
+            RefreshGate.Release();
         }
     }
 
     /// <summary>
-    /// Ensures cache for <paramref name="scope"/> is populated (lazy refresh of all scopes if empty).
+    /// Ensures cache for <paramref name="scope"/> is fresh (TTL / missing UpdatedAt), not merely non-empty.
     /// </summary>
     public async Task EnsureScopeAsync(Top10CacheStore.Top10Scope scope, CancellationToken cancellationToken)
     {
-        if (!_cache.IsEmpty(scope))
+        if (!_cache.NeedsRefresh(scope, ScopeTtl))
+        {
+            return;
+        }
+
+        if (IsInBackoff())
         {
             return;
         }
@@ -141,10 +179,11 @@ public sealed class Top10RefreshService
 
         try
         {
-            await RefreshAllAsync(cancellationToken).ConfigureAwait(false);
+            await RefreshAllAsync(cancellationToken, force: false).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
+            MarkBackoff();
             _logger.LogWarning(ex, "FinStream Top10 lazy refresh failed for scope {Scope}", scope);
         }
     }
@@ -165,7 +204,7 @@ public sealed class Top10RefreshService
             return;
         }
 
-        await _collectionRefreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await CollectionRefreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var movieIndex = _matcher.BuildIndex(includeMovies: true, includeSeries: false);
@@ -180,7 +219,7 @@ public sealed class Top10RefreshService
                 progress?.Report(100.0 * i / total);
 
                 var itemId = entries[i].Value;
-                if (_collectionCache.TryGetByItemId(itemId) is not null)
+                if (_collectionCache.TryGetByItemId(itemId, NegativeCacheTtl) is not null)
                 {
                     skipped++;
                     continue;
@@ -192,22 +231,24 @@ public sealed class Top10RefreshService
                         tmdbId,
                         apiKey,
                         movieIndex,
+                        persistImmediately: false,
                         cancellationToken)
                     .ConfigureAwait(false);
                 lookedUp++;
                 await Task.Delay(CollectionTmdbDelayMs, cancellationToken).ConfigureAwait(false);
             }
 
+            _collectionCache.Flush();
             progress?.Report(100);
-        _logger.LogInformation(
-            "FinStream movie collections refreshed: catalog={Catalog}, tmdbLookups={Lookups}, skippedCached={Skipped}",
-            _collectionCache.CatalogCount(),
-            lookedUp,
-            skipped);
+            _logger.LogInformation(
+                "FinStream movie collections refreshed: catalog={Catalog}, tmdbLookups={Lookups}, skippedCached={Skipped}",
+                _collectionCache.CatalogCount(),
+                lookedUp,
+                skipped);
         }
         finally
         {
-            _collectionRefreshGate.Release();
+            CollectionRefreshGate.Release();
         }
     }
 
@@ -226,7 +267,7 @@ public sealed class Top10RefreshService
             return;
         }
 
-        await _seriesCollectionRefreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await SeriesCollectionRefreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (!await _tvdb.TryLoginAsync(apiKey, cancellationToken).ConfigureAwait(false))
@@ -252,7 +293,7 @@ public sealed class Top10RefreshService
                 progress?.Report(100.0 * i / total);
 
                 var itemId = entries[i];
-                if (_seriesCollectionCache.TryGetByItemId(itemId, SeriesNegativeCacheTtl) is not null)
+                if (_seriesCollectionCache.TryGetByItemId(itemId, NegativeCacheTtl) is not null)
                 {
                     skipped++;
                     continue;
@@ -267,12 +308,14 @@ public sealed class Top10RefreshService
                         tmdbIndex,
                         imdbIndex,
                         remoteCache,
+                        persistImmediately: false,
                         cancellationToken)
                     .ConfigureAwait(false);
                 lookedUp++;
                 await Task.Delay(CollectionTvdbDelayMs, cancellationToken).ConfigureAwait(false);
             }
 
+            _seriesCollectionCache.Flush();
             progress?.Report(100);
             _logger.LogInformation(
                 "FinStream series collections refreshed: catalog={Catalog}, tvdbLookups={Lookups}, skippedCached={Skipped}",
@@ -282,7 +325,7 @@ public sealed class Top10RefreshService
         }
         finally
         {
-            _seriesCollectionRefreshGate.Release();
+            SeriesCollectionRefreshGate.Release();
         }
     }
 
@@ -304,9 +347,47 @@ public sealed class Top10RefreshService
     public int SeriesCollectionCatalogCount() => _seriesCollectionCache.CatalogCount();
 
     /// <summary>
-    /// Resolves movie similar / recommendations to Jellyfin item ids.
+    /// Resolves movie similar / recommendations to Jellyfin item ids (single-flight per item).
     /// </summary>
-    public async Task<IReadOnlyList<string>> ResolveMovieSimilarAsync(Guid itemId, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<string>> ResolveMovieSimilarAsync(Guid itemId, CancellationToken cancellationToken) =>
+        RunSingleFlightAsync(
+            SimilarFlights,
+            itemId,
+            ct => ResolveMovieSimilarCoreAsync(itemId, ct),
+            cancellationToken);
+
+    /// <summary>
+    /// TMDB franchise collection mapped to library movie ids (oldest first).
+    /// </summary>
+    public sealed record MovieCollectionResolveResult(string Title, IReadOnlyList<string> ItemIds);
+
+    /// <summary>
+    /// Resolves a movie collection on demand and caches it by TMDB collection id (single-flight).
+    /// </summary>
+    public Task<MovieCollectionResolveResult> ResolveMovieCollectionAsync(
+        Guid itemId,
+        CancellationToken cancellationToken) =>
+        RunSingleFlightAsync(
+            MovieCollectionFlights,
+            itemId,
+            ct => ResolveMovieCollectionCoreAsync(itemId, ct),
+            cancellationToken);
+
+    /// <summary>
+    /// Resolves a TVDB official series list on demand and caches it (single-flight).
+    /// </summary>
+    public Task<MovieCollectionResolveResult> ResolveSeriesCollectionAsync(
+        Guid itemId,
+        CancellationToken cancellationToken) =>
+        RunSingleFlightAsync(
+            SeriesCollectionFlights,
+            itemId,
+            ct => ResolveSeriesCollectionCoreAsync(itemId, ct),
+            cancellationToken);
+
+    private async Task<IReadOnlyList<string>> ResolveMovieSimilarCoreAsync(
+        Guid itemId,
+        CancellationToken cancellationToken)
     {
         var apiKey = Plugin.Instance?.Configuration.TmdbApiKey?.Trim();
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -338,19 +419,11 @@ public sealed class Top10RefreshService
         return result;
     }
 
-    /// <summary>
-    /// TMDB franchise collection mapped to library movie ids (oldest first).
-    /// </summary>
-    public sealed record MovieCollectionResolveResult(string Title, IReadOnlyList<string> ItemIds);
-
-    /// <summary>
-    /// Resolves a movie collection on demand and caches it by TMDB collection id.
-    /// </summary>
-    public async Task<MovieCollectionResolveResult> ResolveMovieCollectionAsync(
+    private async Task<MovieCollectionResolveResult> ResolveMovieCollectionCoreAsync(
         Guid itemId,
         CancellationToken cancellationToken)
     {
-        var cached = _collectionCache.TryGetByItemId(itemId);
+        var cached = _collectionCache.TryGetByItemId(itemId, NegativeCacheTtl);
         if (cached is not null)
         {
             return new MovieCollectionResolveResult(cached.Title, cached.ItemIds);
@@ -369,18 +442,16 @@ public sealed class Top10RefreshService
                 tmdbId,
                 apiKey,
                 index,
+                persistImmediately: true,
                 cancellationToken)
             .ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Resolves a TVDB official series list on demand and caches it.
-    /// </summary>
-    public async Task<MovieCollectionResolveResult> ResolveSeriesCollectionAsync(
+    private async Task<MovieCollectionResolveResult> ResolveSeriesCollectionCoreAsync(
         Guid itemId,
         CancellationToken cancellationToken)
     {
-        var cached = _seriesCollectionCache.TryGetByItemId(itemId, SeriesNegativeCacheTtl);
+        var cached = _seriesCollectionCache.TryGetByItemId(itemId, NegativeCacheTtl);
         if (cached is not null)
         {
             return new MovieCollectionResolveResult(cached.Title, cached.ItemIds);
@@ -404,6 +475,7 @@ public sealed class Top10RefreshService
                 tmdbIndex,
                 imdbIndex,
                 remoteCache: new Dictionary<int, TvdbHttpClient.SeriesRemoteIds>(),
+                persistImmediately: true,
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -413,18 +485,19 @@ public sealed class Top10RefreshService
         string? tmdbId,
         string apiKey,
         IReadOnlyDictionary<string, Guid> movieIndex,
+        bool persistImmediately,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(tmdbId))
         {
-            _collectionCache.Set(itemId, collectionId: 0, title: string.Empty, itemIds: []);
+            // Missing provider id is not a durable "no collection" — skip negative cache.
             return new MovieCollectionResolveResult(string.Empty, Array.Empty<string>());
         }
 
-        TmdbHttpClient.MovieCollectionResult? collection;
+        TmdbHttpClient.MovieCollectionLookup lookup;
         try
         {
-            collection = await _tmdb.GetMovieCollectionAsync(apiKey, tmdbId, cancellationToken)
+            lookup = await _tmdb.LookupMovieCollectionAsync(apiKey, tmdbId, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -433,12 +506,20 @@ public sealed class Top10RefreshService
             return new MovieCollectionResolveResult(string.Empty, Array.Empty<string>());
         }
 
-        if (collection is null || collection.Parts.Count == 0)
+        if (lookup.Status == TmdbHttpClient.CollectionLookupStatus.TransientError)
         {
-            _collectionCache.Set(itemId, collectionId: 0, title: string.Empty, itemIds: []);
             return new MovieCollectionResolveResult(string.Empty, Array.Empty<string>());
         }
 
+        if (lookup.Status == TmdbHttpClient.CollectionLookupStatus.NoCollection ||
+            lookup.Result is null ||
+            lookup.Result.Parts.Count == 0)
+        {
+            _collectionCache.Set(itemId, collectionId: 0, title: string.Empty, itemIds: [], persistImmediately);
+            return new MovieCollectionResolveResult(string.Empty, Array.Empty<string>());
+        }
+
+        var collection = lookup.Result;
         var matched = LibraryTmdbMatcher.MatchRanked(collection.Parts, movieIndex, Math.Max(collection.Parts.Count, 2));
         var ids = new List<Guid>(matched);
         if (!ids.Contains(itemId))
@@ -450,12 +531,12 @@ public sealed class Top10RefreshService
         var dashed = sortedIds.Select(id => id.ToString("D")).ToList();
         if (dashed.Count < 2)
         {
-            _collectionCache.Set(itemId, collectionId: 0, title: string.Empty, itemIds: []);
+            _collectionCache.Set(itemId, collectionId: 0, title: string.Empty, itemIds: [], persistImmediately);
             return new MovieCollectionResolveResult(string.Empty, Array.Empty<string>());
         }
 
         var title = string.IsNullOrWhiteSpace(collection.Title) ? string.Empty : collection.Title.Trim();
-        _collectionCache.Set(itemId, collection.CollectionId, title, dashed);
+        _collectionCache.Set(itemId, collection.CollectionId, title, dashed, persistImmediately);
         return new MovieCollectionResolveResult(title, dashed);
     }
 
@@ -467,16 +548,18 @@ public sealed class Top10RefreshService
         IReadOnlyDictionary<string, Guid> tmdbIndex,
         IReadOnlyDictionary<string, Guid> imdbIndex,
         Dictionary<int, TvdbHttpClient.SeriesRemoteIds> remoteCache,
+        bool persistImmediately,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(tvdbId))
         {
-            _seriesCollectionCache.Set(itemId, collectionId: 0, title: string.Empty, itemIds: []);
+            // Missing TVDB id — do not poison negative cache permanently.
             return new MovieCollectionResolveResult(string.Empty, Array.Empty<string>());
         }
 
         if (!await _tvdb.TryLoginAsync(apiKey, cancellationToken).ConfigureAwait(false))
         {
+            // Login failure is transient from the caller's perspective (creds/network).
             return new MovieCollectionResolveResult(string.Empty, Array.Empty<string>());
         }
 
@@ -494,9 +577,10 @@ public sealed class Top10RefreshService
 
         TvdbHttpClient.OfficialList? best = null;
         List<Guid>? bestIds = null;
+        var anyRemoteError = false;
         foreach (var list in lists)
         {
-            var ids = await MapOfficialListToLibraryAsync(
+            var (ids, remoteError) = await MapOfficialListToLibraryAsync(
                     list,
                     itemId,
                     apiKey,
@@ -506,6 +590,7 @@ public sealed class Top10RefreshService
                     remoteCache,
                     cancellationToken)
                 .ConfigureAwait(false);
+            anyRemoteError |= remoteError;
 
             if (ids.Count < 2)
             {
@@ -523,14 +608,25 @@ public sealed class Top10RefreshService
 
         if (best is null || bestIds is null || bestIds.Count < 2)
         {
-            _seriesCollectionCache.Set(itemId, collectionId: 0, title: string.Empty, itemIds: []);
+            // Only cache durable "no franchise" when remote mapping did not fail partially.
+            if (!anyRemoteError)
+            {
+                _seriesCollectionCache.Set(itemId, collectionId: 0, title: string.Empty, itemIds: [], persistImmediately);
+            }
+
             return new MovieCollectionResolveResult(string.Empty, Array.Empty<string>());
         }
 
         var sortedIds = SortCollectionMovies(bestIds);
         var dashed = sortedIds.Select(id => id.ToString("D")).ToList();
         var title = string.IsNullOrWhiteSpace(best.Title) ? string.Empty : best.Title.Trim();
-        _seriesCollectionCache.Set(itemId, best.ListId, title, dashed);
+
+        // Partial remote-id map → return result but do not persist a positive that may grow later.
+        if (!anyRemoteError)
+        {
+            _seriesCollectionCache.Set(itemId, best.ListId, title, dashed, persistImmediately);
+        }
+
         return new MovieCollectionResolveResult(title, dashed);
     }
 
@@ -560,7 +656,7 @@ public sealed class Top10RefreshService
         }
     }
 
-    private async Task<List<Guid>> MapOfficialListToLibraryAsync(
+    private async Task<(List<Guid> Ids, bool HadRemoteError)> MapOfficialListToLibraryAsync(
         TvdbHttpClient.OfficialList list,
         Guid currentItemId,
         string apiKey,
@@ -572,6 +668,7 @@ public sealed class Top10RefreshService
     {
         var ids = new List<Guid>();
         var seen = new HashSet<Guid>();
+        var hadRemoteError = false;
         foreach (var seriesTvdbId in list.SeriesIds)
         {
             if (seriesIndex.TryGetValue(seriesTvdbId.ToString(), out var guid) && seen.Add(guid))
@@ -591,6 +688,7 @@ public sealed class Top10RefreshService
                 {
                     _logger.LogWarning(ex, "FinStream TVDB remoteIds failed for series {TvdbId}", seriesTvdbId);
                     remotes = new TvdbHttpClient.SeriesRemoteIds(null, null);
+                    hadRemoteError = true;
                 }
 
                 remoteCache[seriesTvdbId] = remotes;
@@ -617,7 +715,41 @@ public sealed class Top10RefreshService
             ids.Add(currentItemId);
         }
 
-        return ids;
+        return (ids, hadRemoteError);
+    }
+
+    private static async Task<T> RunSingleFlightAsync<T>(
+        ConcurrentDictionary<Guid, Task<T>> flights,
+        Guid itemId,
+        Func<CancellationToken, Task<T>> work,
+        CancellationToken cancellationToken)
+    {
+        // Shared work ignores per-request cancellation so co-waiters are not cancelled by the first abort.
+        var task = flights.GetOrAdd(itemId, _ => work(CancellationToken.None));
+        try
+        {
+            return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            flights.TryRemove(new KeyValuePair<Guid, Task<T>>(itemId, task));
+        }
+    }
+
+    private static IReadOnlyDictionary<string, Guid> FilterIndex(
+        IReadOnlyDictionary<string, Guid> source,
+        string prefix)
+    {
+        var filtered = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in source)
+        {
+            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                filtered[key] = value;
+            }
+        }
+
+        return filtered;
     }
 
     private static string? TmdbIdFromMovieIndexKey(string key)
@@ -657,5 +789,30 @@ public sealed class Top10RefreshService
             scope,
             tmdbCount,
             indexCount);
+    }
+
+    private static bool IsInBackoff()
+    {
+        lock (BackoffGate)
+        {
+            return LastFailedOrEmptyAttemptUtc is { } last &&
+                   DateTime.UtcNow - last < RefreshBackoff;
+        }
+    }
+
+    private static void MarkBackoff()
+    {
+        lock (BackoffGate)
+        {
+            LastFailedOrEmptyAttemptUtc = DateTime.UtcNow;
+        }
+    }
+
+    private static void ClearBackoff()
+    {
+        lock (BackoffGate)
+        {
+            LastFailedOrEmptyAttemptUtc = null;
+        }
     }
 }

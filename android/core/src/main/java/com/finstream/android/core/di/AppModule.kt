@@ -15,9 +15,13 @@ import com.finstream.android.core.download.DownloadRepository
 import com.finstream.android.core.download.DownloadStore
 import com.finstream.android.core.download.PendingPlaybackProgressStore
 import com.finstream.android.core.download.PlaybackProgressSync
+import com.finstream.android.core.network.AndroidConnectivityMonitor
 import com.finstream.android.core.playback.AudioLevelingPreference
 import com.finstream.android.core.playback.DecoderBlocklistStore
 import com.finstream.android.core.playback.RemotePlayerBridge
+import com.finstream.android.core.update.AppUpdateChecker
+import com.finstream.android.core.update.AppUpdateDownloader
+import com.finstream.android.core.update.AppUpdateInstaller
 import com.finstream.android.core.viewmodel.LoginViewModel
 import com.finstream.android.core.viewmodel.MyListViewModel
 import com.finstream.android.core.viewmodel.PlayerViewModel
@@ -37,11 +41,15 @@ val appModule = module {
             remotePlaybackRepository = get(),
         )
     }
+    single { AndroidConnectivityMonitor(androidContext()) }
     single { DownloadStore(androidContext()) }
     single { PendingPlaybackProgressStore(androidContext()) }
     single { DecoderBlocklistStore(androidContext()) }
     single { AudioLevelingPreference(get()) }
     single { RemotePlayerBridge() }
+    single { AppUpdateChecker(get()) }
+    single { AppUpdateDownloader(androidContext()) }
+    single { AppUpdateInstaller(get()) }
     single {
         DownloadRepository(
             context = androidContext(),
@@ -72,7 +80,7 @@ val appModule = module {
     viewModel { LoginViewModel(get()) }
     viewModel { ProfilesViewModel(get(), get(), get()) }
     viewModel { HomeViewModel(get()) }
-    viewModel { BrowseViewModel(get(), get(), get(), get()) }
+    viewModel { BrowseViewModel(get(), get(), get(), get(), get()) }
     viewModel { (catalogType: CatalogType) -> CatalogViewModel(get(), catalogType) }
     viewModel { AddProfileViewModel(get()) }
     viewModel { params ->
@@ -87,6 +95,20 @@ val appModule = module {
     viewModel { MyListViewModel(get()) }
     viewModel { PlayerViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { DownloadsViewModel(get()) }
-    viewModel { SettingsViewModel(get(), get(), get(), get(), get(), get(), get()) }
+    viewModel {
+        SettingsViewModel(
+            authRepository = get(),
+            appSettingsStorage = get(),
+            trailerRepository = get(),
+            browseSnapshotCache = get(),
+            decoderBlocklist = get(),
+            libraryRepository = get(),
+            audioLevelingPreference = get(),
+            appUpdateConfig = get(),
+            appUpdateChecker = get(),
+            appUpdateDownloader = get(),
+            appUpdateInstaller = get(),
+        )
+    }
     viewModel { CastViewModel(get(), get()) }
 }
