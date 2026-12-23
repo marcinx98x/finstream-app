@@ -12,8 +12,8 @@
                              "changelog":  "1.2.5.0: Update the plugin from Dashboard API tab using the GitHub Release channel. Series Top 10 pages tv/popular until 10 library matches.",
                              "targetAbi":  "10.11.11.0",
                              "sourceUrl":  "https://YOUR_HOST/finstream-plugin-repo/FinStream_1.2.5.0.zip",
-                             "checksum":  "1a09693bc103259184448f0fc05ace80",
-                             "timestamp":  "2026-12-23T10:02:30Z"
+                             "checksum":  "0a5036ead8e555ca81cdda3e51ca7837",
+                             "timestamp":  "2026-12-23T10:13:58Z"
                          }
                      ]
     }

@@ -112,8 +112,11 @@ Write-Host "Checking artifacts for local data ($($needles.Count) patterns)..." -
 $hits = @()
 $hits += Find-NeedlesInZip $tvApk.FullName "TV APK"
 $hits += Find-NeedlesInZip $mobileApk.FullName "Mobile APK"
-foreach ($jar in Get-ChildItem "desktop\app\build\compose\tmp\main-release\proguard" -Filter "*.jar") {
-    $hits += Find-NeedlesInZip $jar.FullName "PC $($jar.Name)"
+$proguardDir = "desktop\app\build\compose\tmp\main-release\proguard"
+if (Test-Path $proguardDir) {
+    foreach ($jar in Get-ChildItem $proguardDir -Filter "*.jar") {
+        $hits += Find-NeedlesInZip $jar.FullName "PC $($jar.Name)"
+    }
 }
 $hits += Find-Needles ([IO.File]::ReadAllBytes($pluginDll.FullName)) "Plugin DLL"
 if ($hits.Count -gt 0) {
