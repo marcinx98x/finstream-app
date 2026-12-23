@@ -95,6 +95,12 @@ compose.desktop {
     application {
         mainClass = "com.finstream.desktop.MainKt"
 
+        // Release packaging must keep ServiceLoader providers (Ktor, SLF4J). ProGuard
+        // 7.2.2 bundled with Compose 1.7.3 also cannot read Java 21 class files.
+        buildTypes.release.proguard {
+            isEnabled.set(false)
+        }
+
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "FinStream"
