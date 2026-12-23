@@ -134,6 +134,48 @@ class VlcPlaybackController {
         }
     }
 
+    fun setVolume(percent: Int) {
+        SwingUtilities.invokeLater {
+            runCatching {
+                mediaPlayer?.audio()?.setVolume(percent.coerceIn(0, 100))
+            }
+        }
+    }
+
+    fun setMute(muted: Boolean) {
+        SwingUtilities.invokeLater {
+            runCatching {
+                mediaPlayer?.audio()?.setMute(muted)
+            }
+        }
+    }
+
+    fun stop() {
+        runOnSwing {
+            runCatching {
+                mediaPlayer?.audio()?.setMute(true)
+                mediaPlayer?.controls()?.stop()
+            }
+        }
+    }
+
+    fun release(component: EmbeddedMediaPlayerComponent) {
+        runOnSwing {
+            runCatching { component.mediaPlayer().audio()?.setMute(true) }
+            runCatching { component.mediaPlayer().controls()?.stop() }
+            runCatching { component.release() }
+        }
+        detach(component.mediaPlayer())
+    }
+
+    private fun runOnSwing(block: () -> Unit) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            block()
+        } else {
+            SwingUtilities.invokeAndWait(block)
+        }
+    }
+
     fun applyStartPositionIfNeeded() {
         if (!startApplied.compareAndSet(false, true)) return
         val ms = startMs.get()
@@ -199,11 +241,14 @@ fun DesktopEmbeddedVideoPlayer(
     /** Fired on AWT mouse move/enter over the heavyweight video surface (Compose Popup is click-through). */
     onMouseActivity: () -> Unit = {},
     /** Fired on AWT click over the video surface when the transparent overlay does not receive it. */
-    onVideoClick: () -> Unit = {},
+    onVideoClick: (clickCount: Int) -> Unit = {},
+    onMouseExit: () -> Unit = {},
+    surfaceEpoch: Int = 0,
 ) {
     val vlcAvailable = remember { discoverPlaybackVlc() }
     val onMouseActivityState = rememberUpdatedState(onMouseActivity)
     val onVideoClickState = rememberUpdatedState(onVideoClick)
+    val onMouseExitState = rememberUpdatedState(onMouseExit)
 
     if (!vlcAvailable) {
         LaunchedEffect(streamUrl) {
@@ -214,12 +259,17 @@ fun DesktopEmbeddedVideoPlayer(
     }
 
     val streamProxyRef = remember { AtomicReference<DesktopStreamProxy?>(null) }
+    val componentRef = remember { AtomicReference<EmbeddedMediaPlayerComponent?>(null) }
     val playedKeyRef = remember { AtomicReference<String?>(null) }
     val listenerAttached = remember { AtomicBoolean(false) }
     val mouseListenerAttached = remember { AtomicBoolean(false) }
 
     DisposableEffect(Unit) {
         onDispose {
+            controller.stop()
+            componentRef.getAndSet(null)?.let { component ->
+                controller.release(component)
+            }
             runCatching { streamProxyRef.getAndSet(null)?.close() }
         }
     }
@@ -234,6 +284,7 @@ fun DesktopEmbeddedVideoPlayer(
                 .withFactory(MediaPlayerFactory(*vlcFactoryArgs()))
                 .withInputEvents(InputEvents.DISABLE_NATIVE)
                 .embeddedMediaPlayer()
+                .also { componentRef.set(it) }
         },
         update = { component ->
             val player = component.mediaPlayer()
@@ -289,8 +340,12 @@ fun DesktopEmbeddedVideoPlayer(
                         onMouseActivityState.value()
                     }
 
+                    override fun mouseExited(e: MouseEvent) {
+                        onMouseExitState.value()
+                    }
+
                     override fun mouseClicked(e: MouseEvent) {
-                        onVideoClickState.value()
+                        onVideoClickState.value(e.clickCount)
                     }
                 }
                 val surface = component.videoSurfaceComponent()
@@ -301,6 +356,11 @@ fun DesktopEmbeddedVideoPlayer(
             }
 
             controller.attach(player, startPositionMs, onTracksChanged)
+            if (surfaceEpoch > 0) {
+                component.videoSurfaceComponent().revalidate()
+                component.videoSurfaceComponent().repaint()
+                component.repaint()
+            }
 
             val playKey = "$streamUrl|${authorizationHeader.orEmpty()}|$startPositionMs"
             if (playedKeyRef.get() == playKey) return@SwingPanel

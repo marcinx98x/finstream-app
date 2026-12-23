@@ -316,6 +316,10 @@ object Strings {
         UPDATE_CHECKING,
         UPDATE_FAILED,
         UPDATE_CHANGELOG,
+        UPDATE_CHANNEL_MISSING,
+        PLAYER_VOLUME,
+        PLAYER_FULLSCREEN,
+        PLAYER_EXIT_FULLSCREEN,
     }
 
     private val polish = mapOf(
@@ -620,6 +624,10 @@ object Strings {
         StringKey.UPDATE_CHECKING to "Sprawdzanie aktualizacji…",
         StringKey.UPDATE_FAILED to "Nie udało się sprawdzić lub pobrać aktualizacji",
         StringKey.UPDATE_CHANGELOG to "Zmiany",
+        StringKey.UPDATE_CHANNEL_MISSING to "W latest.json brakuje kanału aktualizacji dla tej aplikacji",
+        StringKey.PLAYER_VOLUME to "Głośność",
+        StringKey.PLAYER_FULLSCREEN to "Pełny ekran",
+        StringKey.PLAYER_EXIT_FULLSCREEN to "Wyjdź z pełnego ekranu",
     )
 
     private val english = mapOf(
@@ -924,6 +932,10 @@ object Strings {
         StringKey.UPDATE_CHECKING to "Checking for updates…",
         StringKey.UPDATE_FAILED to "Could not check or download the update",
         StringKey.UPDATE_CHANGELOG to "Changelog",
+        StringKey.UPDATE_CHANNEL_MISSING to "latest.json is missing the update channel for this app",
+        StringKey.PLAYER_VOLUME to "Volume",
+        StringKey.PLAYER_FULLSCREEN to "Full screen",
+        StringKey.PLAYER_EXIT_FULLSCREEN to "Exit full screen",
     )
 
     fun rowTitle(titleKey: String, lang: AppLanguage = language): String = when (titleKey) {

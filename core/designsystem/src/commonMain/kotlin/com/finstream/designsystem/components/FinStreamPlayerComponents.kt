@@ -415,6 +415,7 @@ fun FinStreamPlayerOverlay(
     modifier: Modifier = Modifier,
     useTvLayout: Boolean = false,
     enableTouchScrubbing: Boolean = false,
+    dismissControlsOnTap: Boolean = enableTouchScrubbing,
     onTvDismissControls: () -> Unit = {},
     onSeekBackward: () -> Unit = {},
     onSeekForward: () -> Unit = {},
@@ -450,6 +451,7 @@ fun FinStreamPlayerOverlay(
     onTrackChipFocusChanged: ((Boolean) -> Unit)? = null,
     statusBarTopPadding: Dp = 0.dp,
     navigationBarBottomPadding: Dp = 0.dp,
+    trailingTransport: (@Composable () -> Unit)? = null,
 ) {
     if (!visible) return
 
@@ -493,6 +495,7 @@ fun FinStreamPlayerOverlay(
             onScrubStep = onScrubStep,
             onTvScrubCommit = onTvScrubCommit,
             enableTouchScrubbing = enableTouchScrubbing,
+            dismissControlsOnTap = dismissControlsOnTap,
             onTvDismissControls = onTvDismissControls,
             progressFocusRequester = progressFocusRequester,
             playPauseFocusRequester = playPauseFocusRequester,
@@ -505,6 +508,7 @@ fun FinStreamPlayerOverlay(
             firstSkipFocusRequester = firstSkipFocusRequester,
             statusBarTopPadding = statusBarTopPadding,
             navigationBarBottomPadding = navigationBarBottomPadding,
+            trailingTransport = trailingTransport,
             modifier = modifier,
         )
         return
@@ -528,6 +532,7 @@ fun FinStreamPlayerOverlay(
         onScrubPreview = onScrubPreview,
         onScrubCommit = onScrubCommit,
         enableTouchScrubbing = enableTouchScrubbing,
+        dismissControlsOnTap = dismissControlsOnTap,
         onTvDismissControls = onTvDismissControls,
         playPauseFocusRequester = playPauseFocusRequester,
         tracksFocusRequester = tracksFocusRequester,
@@ -556,6 +561,7 @@ private fun FinStreamPlayerOverlayMobile(
     onScrubPreview: (Float) -> Unit,
     onScrubCommit: (Float) -> Unit,
     enableTouchScrubbing: Boolean,
+    dismissControlsOnTap: Boolean,
     onTvDismissControls: () -> Unit,
     playPauseFocusRequester: FocusRequester?,
     tracksFocusRequester: FocusRequester?,
@@ -578,7 +584,7 @@ private fun FinStreamPlayerOverlayMobile(
                     ),
                 )
                 .then(
-                    if (enableTouchScrubbing) {
+                    if (dismissControlsOnTap) {
                         Modifier.clickable(
                             indication = null,
                             interactionSource = remember { MutableInteractionSource() },
@@ -733,6 +739,7 @@ private fun FinStreamPlayerOverlayTv(
     onScrubStep: ((Int) -> Unit)?,
     onTvScrubCommit: (() -> Unit)?,
     enableTouchScrubbing: Boolean,
+    dismissControlsOnTap: Boolean,
     onTvDismissControls: () -> Unit,
     progressFocusRequester: FocusRequester?,
     playPauseFocusRequester: FocusRequester?,
@@ -745,6 +752,7 @@ private fun FinStreamPlayerOverlayTv(
     firstSkipFocusRequester: FocusRequester?,
     statusBarTopPadding: Dp = 0.dp,
     navigationBarBottomPadding: Dp = 0.dp,
+    trailingTransport: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val displayProgress = if (isScrubbing && scrubPreviewFraction != null) {
@@ -803,7 +811,7 @@ private fun FinStreamPlayerOverlayTv(
                     ),
                 )
                 .then(
-                    if (enableTouchScrubbing) {
+                    if (dismissControlsOnTap) {
                         Modifier.clickable(
                             indication = null,
                             interactionSource = remember { MutableInteractionSource() },
@@ -1023,6 +1031,7 @@ private fun FinStreamPlayerOverlayTv(
                             .widthIn(min = timeMinWidth)
                             .padding(start = transportSpacing),
                     )
+                    trailingTransport?.invoke()
                 }
 
                 Spacer(modifier = Modifier.height(transportSpacing * 1.5f))

@@ -2,54 +2,111 @@ package com.finstream.desktop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.finstream.designsystem.components.PosterItem
+import com.finstream.designsystem.components.PosterPlaybackIndicator
+import com.finstream.designsystem.components.RecentlyAddedBadgeOverlay
 import com.finstream.designsystem.components.Top10RankImage
 import com.finstream.designsystem.components.lazyRowMouseDragScroll
 import com.finstream.designsystem.theme.FinStreamColors
-import com.finstream.designsystem.theme.FinStreamDimens
 import com.finstream.designsystem.theme.RowTitleStyle
-import com.finstream.shared.i18n.S
-import com.finstream.shared.i18n.Strings
+import com.finstream.shared.model.MediaItem
+
+internal val DesktopPosterWideWidth = 280.dp
+internal val DesktopPosterWideHeight = 158.dp
+internal val DesktopTop10PosterWidth = 116.dp
+internal val DesktopTop10PosterHeight = 174.dp
+private val DesktopTop10BadgeOverhang = 7.dp
+private const val RankDigitHeightFraction = 0.73f
+
+@Composable
+fun DesktopBrowseRow(
+    title: String,
+    items: List<PosterItem>,
+    onItemClick: (PosterItem) -> Unit,
+    onItemPlayClick: (PosterItem) -> Unit,
+    modifier: Modifier = Modifier,
+    recentlyAddedLabel: String? = null,
+    newEpisodeLabel: String? = null,
+    viewAllLabel: String? = null,
+    onViewAllClick: (() -> Unit)? = null,
+    hoverKeyPrefix: String = title,
+    hoverItem: (PosterItem) -> MediaItem? = { null },
+    continueWatching: Boolean = false,
+) {
+    if (items.isEmpty()) return
+    val listState = rememberLazyListState()
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = RowTitleStyle(),
+            color = FinStreamColors.TextPrimary,
+            modifier = Modifier.padding(start = DesktopBrowseInset, bottom = 10.dp),
+        )
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = DesktopBrowseInset),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.lazyRowMouseDragScroll(listState),
+        ) {
+            items(items, key = { it.id }) { item ->
+                DesktopHoverPoster(
+                    item = item,
+                    wideAspect = true,
+                    onClick = { onItemClick(item) },
+                    onPlay = { onItemPlayClick(item) },
+                    recentlyAddedLabel = recentlyAddedLabel,
+                    newEpisodeLabel = newEpisodeLabel,
+                    hoverKey = "$hoverKeyPrefix:${item.id}",
+                    hoverMedia = hoverItem(item),
+                    continueWatching = continueWatching,
+                )
+            }
+            if (onViewAllClick != null && !viewAllLabel.isNullOrBlank()) {
+                item(key = "view_all") {
+                    DesktopViewAllCard(
+                        label = viewAllLabel,
+                        onClick = onViewAllClick,
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun DesktopTop10Row(
@@ -57,26 +114,33 @@ fun DesktopTop10Row(
     items: List<PosterItem>,
     onItemClick: (PosterItem) -> Unit,
     modifier: Modifier = Modifier,
+    recentlyAddedLabel: String? = null,
+    hoverKeyPrefix: String = title,
+    hoverItem: (PosterItem) -> MediaItem? = { null },
 ) {
+    if (items.isEmpty()) return
     val listState = rememberLazyListState()
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = title,
             style = RowTitleStyle(),
             color = FinStreamColors.TextPrimary,
-            modifier = Modifier.padding(start = FinStreamDimens.ScreenPadding, bottom = 12.dp),
+            modifier = Modifier.padding(start = DesktopBrowseInset, bottom = 8.dp),
         )
         LazyRow(
             state = listState,
-            contentPadding = PaddingValues(horizontal = FinStreamDimens.ScreenPadding),
-            horizontalArrangement = Arrangement.spacedBy(FinStreamDimens.Top10SlotSpacing),
+            contentPadding = PaddingValues(horizontal = DesktopBrowseInset),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.lazyRowMouseDragScroll(listState),
         ) {
             itemsIndexed(items.take(10), key = { _, item -> item.id }) { index, item ->
                 DesktopTop10Slot(
                     rank = index + 1,
                     item = item,
+                    recentlyAddedLabel = recentlyAddedLabel,
                     onClick = { onItemClick(item) },
+                    hoverKey = "$hoverKeyPrefix:${item.id}",
+                    hoverMedia = hoverItem(item),
                 )
             }
         }
@@ -87,35 +151,114 @@ fun DesktopTop10Row(
 private fun DesktopTop10Slot(
     rank: Int,
     item: PosterItem,
+    recentlyAddedLabel: String?,
     onClick: () -> Unit,
+    hoverKey: String,
+    hoverMedia: MediaItem?,
 ) {
-    val posterW = FinStreamDimens.Top10PosterWidth
-    val posterH = FinStreamDimens.Top10PosterHeight
+    val posterW = DesktopTop10PosterWidth
+    val posterH = DesktopTop10PosterHeight
+    // Rank PNGs keep transparent padding; scale the square so the digit
+    // itself matches the poster height, then clip the padding.
+    val rankSize = posterH / RankDigitHeightFraction
+    val bounds = rankDigitBounds(rank)
+    val digitLeft = rankSize * bounds.left
+    val digitRight = rankSize * bounds.right
+    val digitW = digitRight - digitLeft
+    val overlapFraction = when {
+        rank == 1 -> 0.48f
+        rank >= 10 -> 0.24f
+        else -> 0.36f
+    }
+    val minVisible = if (rank >= 10) 0.62f else 0.46f
+    val posterLeft = maxOf(digitRight - digitW * overlapFraction, digitLeft + digitW * minVisible)
+    val slotW = posterLeft + posterW
 
     Box(
         modifier = Modifier
-            .width(posterW + 48.dp)
-            .height(posterH),
+            .width(slotW)
+            .height(posterH + DesktopTop10BadgeOverhang),
     ) {
-        Top10RankImage(
-            rank = rank,
-            height = posterH * 0.92f,
+        Box(
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .offset(x = (-4).dp),
-        )
-        AsyncImage(
-            model = item.imageUrl,
-            contentDescription = item.title,
-            contentScale = ContentScale.Crop,
+                .fillMaxWidth()
+                .height(posterH)
+                .clipToBounds(),
+        ) {
+            Top10RankImage(
+                rank = rank,
+                height = rankSize,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .requiredSize(rankSize),
+            )
+        }
+        Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
+                .align(Alignment.TopStart)
+                .offset(x = posterLeft)
                 .width(posterW)
                 .height(posterH)
-                .clip(RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(4.dp))
+                .then(
+                    if (hoverMedia != null) {
+                        Modifier.desktopTileHover(
+                            key = hoverKey,
+                            item = hoverMedia,
+                            imageUrl = item.imageUrl,
+                            continueWatching = false,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
                 .clickable(onClick = onClick),
-        )
+        ) {
+            AsyncImage(
+                model = item.imageUrl,
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (item.recentlyAdded && !recentlyAddedLabel.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = posterLeft, y = posterH - 16.dp)
+                    .width(posterW),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = recentlyAddedLabel,
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .background(FinStreamColors.Accent, RoundedCornerShape(2.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
     }
+}
+
+private data class RankDigitBounds(val left: Float, val right: Float)
+
+private fun rankDigitBounds(rank: Int): RankDigitBounds = when (rank) {
+    1 -> RankDigitBounds(150f / 512f, 325f / 512f)
+    2 -> RankDigitBounds(114f / 512f, 392f / 512f)
+    3 -> RankDigitBounds(110f / 512f, 395f / 512f)
+    4 -> RankDigitBounds(103f / 512f, 407f / 512f)
+    5 -> RankDigitBounds(114f / 512f, 397f / 512f)
+    6 -> RankDigitBounds(110f / 512f, 403f / 512f)
+    7 -> RankDigitBounds(120f / 512f, 391f / 512f)
+    8 -> RankDigitBounds(110f / 512f, 401f / 512f)
+    9 -> RankDigitBounds(108f / 512f, 400f / 512f)
+    else -> RankDigitBounds(14f / 512f, 498f / 512f)
 }
 
 @Composable
@@ -123,93 +266,95 @@ fun DesktopHoverPoster(
     item: PosterItem,
     wideAspect: Boolean,
     onClick: () -> Unit,
-    onPlay: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onPlay: () -> Unit,
     modifier: Modifier = Modifier,
+    recentlyAddedLabel: String? = null,
+    newEpisodeLabel: String? = null,
+    widthOverride: Dp? = null,
+    heightOverride: Dp? = null,
+    hoverKey: String = item.id,
+    hoverMedia: MediaItem? = null,
+    continueWatching: Boolean = false,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
     val (w, h) = if (wideAspect) {
-        FinStreamDimens.PosterWidthWide to FinStreamDimens.PosterHeightWide
+        (widthOverride ?: DesktopPosterWideWidth) to (heightOverride ?: DesktopPosterWideHeight)
     } else {
-        FinStreamDimens.PosterWidth to FinStreamDimens.PosterHeight
+        (widthOverride ?: DesktopTop10PosterWidth) to (heightOverride ?: DesktopTop10PosterHeight)
     }
 
     Box(
         modifier = modifier
-            .zIndex(if (hovered) 8f else 0f)
-            .hoverable(interaction),
-    ) {
-        Column(
-            modifier = Modifier
-                .then(if (hovered) Modifier.shadow(16.dp, RoundedCornerShape(8.dp)) else Modifier)
-                .width(if (hovered) w * 1.15f else w)
-                .clip(RoundedCornerShape(8.dp))
-                .background(FinStreamColors.Surface)
-                .clickable(onClick = onClick),
-        ) {
-            AsyncImage(
-                model = item.imageUrl,
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (hovered) h * 1.05f else h),
+            .width(w)
+            .height(h)
+            .clip(RoundedCornerShape(8.dp))
+            .background(FinStreamColors.Surface)
+            .then(
+                if (hoverMedia != null) {
+                    Modifier.desktopTileHover(
+                        key = hoverKey,
+                        item = hoverMedia,
+                        imageUrl = item.imageUrl,
+                        continueWatching = continueWatching,
+                    )
+                } else {
+                    Modifier
+                },
             )
-            if (hovered) {
-                HoverActions(onPlay = onPlay, onInfo = onClick)
-                Text(
-                    text = item.title,
-                    color = FinStreamColors.TextPrimary,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HoverActions(
-    onPlay: () -> Unit,
-    onInfo: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable(onClick = onClick),
     ) {
-        CircleAction(Icons.Default.PlayArrow, S(Strings.StringKey.PLAY), filled = true, onClick = onPlay)
-        CircleAction(Icons.Default.Add, S(Strings.StringKey.FAVORITE_ADD), filled = false, onClick = {})
-        CircleAction(Icons.Default.ThumbUp, "Like", filled = false, onClick = {})
-        Spacer(Modifier.weight(1f))
-        CircleAction(Icons.Default.Info, S(Strings.StringKey.MORE_INFO), filled = false, onClick = onInfo)
+        AsyncImage(
+            model = item.imageUrl,
+            contentDescription = item.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        RecentlyAddedBadgeOverlay(
+            show = item.recentlyAdded && recentlyAddedLabel != null && !item.newEpisode,
+            label = recentlyAddedLabel.orEmpty(),
+            useLargeText = false,
+        )
+        RecentlyAddedBadgeOverlay(
+            show = item.newEpisode && newEpisodeLabel != null,
+            label = newEpisodeLabel.orEmpty(),
+            useLargeText = false,
+        )
+        PosterPlaybackIndicator(progress = item.progress)
     }
 }
 
 @Composable
-private fun CircleAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    filled: Boolean,
+private fun DesktopViewAllCard(
+    label: String,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(if (filled) Color.White else Color.White.copy(alpha = 0.18f))
+            .width(DesktopPosterWideWidth)
+            .height(DesktopPosterWideHeight)
+            .clip(RoundedCornerShape(8.dp))
+            .background(FinStreamColors.SurfaceElevated)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (filled) Color.Black else Color.White,
-            modifier = Modifier.size(18.dp),
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = FinStreamColors.TextSecondary,
+                modifier = Modifier.size(24.dp),
+            )
+            Text(
+                text = label,
+                color = FinStreamColors.TextSecondary,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+            )
+        }
     }
 }

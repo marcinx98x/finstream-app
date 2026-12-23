@@ -1,8 +1,12 @@
 package com.finstream.desktop
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +33,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
 import com.finstream.designsystem.components.FinStreamAccentButton
@@ -45,12 +55,15 @@ import kotlinx.coroutines.launch
 import org.koin.java.KoinJavaComponent.getKoin
 
 private val ProfileColors = listOf(
-    Color(0xFF1E90FF),
-    Color(0xFFE5A01D),
-    Color(0xFF2E8B57),
-    Color(0xFFC44569),
-    Color(0xFF6C5CE7),
+    Color(0xFF2F80ED),
+    Color(0xFFE6B325),
+    Color(0xFF3DDC84),
+    Color(0xFFE85D75),
+    Color(0xFF7B6CF6),
 )
+
+private val ProfileTileSize = 148.dp
+private val ProfileTileCorner = RoundedCornerShape(4.dp)
 
 @Composable
 fun DesktopProfilesScreen(
@@ -81,15 +94,16 @@ fun DesktopProfilesScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(FinStreamColors.Background),
+            .background(Color.Black),
     ) {
         Text(
             text = S(Strings.StringKey.APP_NAME),
             color = FinStreamColors.Accent,
-            style = MaterialTheme.typography.titleMedium,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(28.dp),
+                .padding(start = 36.dp, top = 28.dp),
         )
 
         Column(
@@ -100,15 +114,16 @@ fun DesktopProfilesScreen(
         ) {
             Text(
                 text = S(Strings.StringKey.WHO_IS_WATCHING),
-                color = FinStreamColors.TextPrimary,
-                style = MaterialTheme.typography.displaySmall,
+                color = Color.White,
+                fontSize = 52.sp,
+                fontWeight = FontWeight.Medium,
             )
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.height(36.dp))
             if (isLoading && profiles.isEmpty()) {
                 CircularProgressIndicator(color = FinStreamColors.Accent)
             } else {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
                     profiles.forEachIndexed { index, profile ->
@@ -149,23 +164,25 @@ fun DesktopProfilesScreen(
                 Spacer(Modifier.height(16.dp))
                 Text(it, color = FinStreamColors.Accent)
             }
-            Spacer(Modifier.height(48.dp))
+            Spacer(Modifier.height(44.dp))
             Box(
                 modifier = Modifier
-                    .border(1.dp, FinStreamColors.TextSecondary.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
+                    .border(1.dp, Color(0xFF808080), RoundedCornerShape(2.dp))
                     .clickable { manageMode = !manageMode }
-                    .padding(horizontal = 28.dp, vertical = 10.dp),
+                    .padding(horizontal = 26.dp, vertical = 8.dp),
             ) {
                 Text(
                     text = S(Strings.StringKey.MANAGE_PROFILES),
-                    color = FinStreamColors.TextSecondary,
-                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF808080),
+                    fontSize = 16.sp,
+                    letterSpacing = 1.2.sp,
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
             Text(
                 text = S(Strings.StringKey.SIGN_OUT),
-                color = FinStreamColors.TextSecondary,
+                color = FinStreamColors.TextMuted,
+                fontSize = 13.sp,
                 modifier = Modifier.clickable(onClick = onSignOut),
             )
         }
@@ -191,20 +208,26 @@ private fun ProfileAvatar(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(120.dp)
-            .clickable(enabled = enabled, onClick = onClick),
+            .width(ProfileTileSize)
+            .hoverable(interaction)
+            .clickable(enabled = enabled, interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Box(
             modifier = Modifier
-                .size(110.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .size(ProfileTileSize)
+                .clip(ProfileTileCorner)
                 .background(color)
                 .then(
-                    if (manageMode) Modifier.border(2.dp, FinStreamColors.Accent, RoundedCornerShape(6.dp))
-                    else Modifier,
+                    when {
+                        manageMode -> Modifier.border(3.dp, FinStreamColors.Accent, ProfileTileCorner)
+                        hovered -> Modifier.border(3.dp, Color.White, ProfileTileCorner)
+                        else -> Modifier
+                    },
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -216,11 +239,7 @@ private fun ProfileAvatar(
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                Text(
-                    text = name.take(1).uppercase(),
-                    color = Color.White,
-                    style = MaterialTheme.typography.headlineLarge,
-                )
+                SmileFaceAvatar(modifier = Modifier.fillMaxSize())
             }
             if (manageMode) {
                 Text(
@@ -235,8 +254,8 @@ private fun ProfileAvatar(
         Spacer(Modifier.height(12.dp))
         Text(
             text = name,
-            color = FinStreamColors.TextPrimary,
-            style = MaterialTheme.typography.bodyMedium,
+            color = if (hovered) Color.White else Color(0xFF808080),
+            fontSize = 16.sp,
             textAlign = TextAlign.Center,
             maxLines = 1,
         )
@@ -244,31 +263,65 @@ private fun ProfileAvatar(
 }
 
 @Composable
+private fun SmileFaceAvatar(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val eyeRadius = size.minDimension * 0.055f
+        val eyeY = size.height * 0.38f
+        drawCircle(Color.White, eyeRadius, Offset(size.width * 0.34f, eyeY))
+        drawCircle(Color.White, eyeRadius, Offset(size.width * 0.66f, eyeY))
+        val smileWidth = size.width * 0.42f
+        val smileHeight = size.height * 0.22f
+        drawArc(
+            color = Color.White,
+            startAngle = 20f,
+            sweepAngle = 140f,
+            useCenter = false,
+            topLeft = Offset((size.width - smileWidth) / 2f, size.height * 0.46f),
+            size = Size(smileWidth, smileHeight),
+            style = Stroke(width = size.minDimension * 0.045f, cap = StrokeCap.Round),
+        )
+    }
+}
+
+@Composable
 private fun AddProfileAvatar(onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(120.dp)
-            .clickable(onClick = onClick),
+            .width(ProfileTileSize)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Box(
             modifier = Modifier
-                .size(110.dp)
-                .clip(CircleShape)
-                .background(FinStreamColors.Surface),
+                .size(ProfileTileSize),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = "+",
-                color = FinStreamColors.TextSecondary,
-                style = MaterialTheme.typography.displaySmall,
-            )
+            Box(
+                modifier = Modifier
+                    .size(84.dp)
+                    .clip(CircleShape)
+                    .background(if (hovered) Color(0xFF4A4A4A) else Color(0xFF2A2A2A))
+                    .then(
+                        if (hovered) Modifier.border(2.dp, Color.White, CircleShape) else Modifier,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "+",
+                    color = if (hovered) Color.White else Color(0xFFB3B3B3),
+                    fontSize = 42.sp,
+                    fontWeight = FontWeight.Light,
+                )
+            }
         }
         Spacer(Modifier.height(12.dp))
         Text(
             text = S(Strings.StringKey.ADD_PROFILE),
-            color = FinStreamColors.TextSecondary,
-            style = MaterialTheme.typography.bodyMedium,
+            color = if (hovered) Color.White else Color(0xFF808080),
+            fontSize = 16.sp,
             textAlign = TextAlign.Center,
         )
     }

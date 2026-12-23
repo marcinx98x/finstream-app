@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,9 @@ enum class DesktopTab {
     Search,
 }
 
+internal val DesktopNavHeight = 68.dp
+internal val DesktopBrowseInset = 56.dp
+
 @Composable
 fun DesktopTopNav(
     selectedTab: DesktopTab,
@@ -60,17 +64,40 @@ fun DesktopTopNav(
     profileImageUrl: (SavedProfile) -> String?,
     onSwitchProfile: (SavedProfile) -> Unit,
     onManageProfiles: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSignOut: () -> Unit,
+    overlay: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val barInteraction = remember { MutableInteractionSource() }
 
     Box(modifier = modifier.fillMaxWidth().zIndex(10f)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.92f))
-                .padding(horizontal = 40.dp, vertical = 14.dp),
+                .height(DesktopNavHeight)
+                .then(
+                    if (overlay) {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.94f),
+                                    Color.Black.copy(alpha = 0.78f),
+                                    Color.Black.copy(alpha = 0.42f),
+                                ),
+                            ),
+                        )
+                    } else {
+                        Modifier.background(Color.Black.copy(alpha = 0.96f))
+                    },
+                )
+                .clickable(
+                    interactionSource = barInteraction,
+                    indication = null,
+                    onClick = {},
+                )
+                .padding(horizontal = 40.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -155,6 +182,10 @@ fun DesktopTopNav(
                 MenuRow(S(Strings.StringKey.MANAGE_PROFILES)) {
                     menuOpen = false
                     onManageProfiles()
+                }
+                MenuRow(S(Strings.StringKey.SETTINGS)) {
+                    menuOpen = false
+                    onOpenSettings()
                 }
                 MenuRow(S(Strings.StringKey.SIGN_OUT)) {
                     menuOpen = false

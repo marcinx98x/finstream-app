@@ -26,7 +26,8 @@ Shell’e Compose (phone, TV, desktop) są osobne — nowe UI trzeba świadomie 
 | Watch Next / Preview Channel | Nie | Tak (lokalne plakaty) | Nie |
 | Downloads offline | Tak | Nie | Nie |
 | Ustawienia — Kategorie (sloty Home) | Ograniczone / inny UX | Pełna zakładka Kategorie | Brak / uproszczone |
-| Język PL/EN w Settings | Tak | Tak | Persystencja przy starcie; bez pełnego UI jak Android |
+| Ustawienia / aktualizacja | Tak | Tak | Tak (menu profilu → Ustawienia: serwer, język, odtwarzanie, MSI) |
+| Język PL/EN w Settings | Tak | Tak | Tak |
 | Deep linki `finstream://` | Tak | Tak | Nie |
 | Cast → FinStream TV (Jellyfin Sessions) | Tak (szczegóły) | Receiver | Tak (szczegóły) |
 
@@ -69,7 +70,7 @@ Shell’e Compose (phone, TV, desktop) są osobne — nowe UI trzeba świadomie 
 |---|---|
 | Android TV | ExoPlayer + skip intro/recap/outro + next episode overlay + pilot zgodny z Android TV (macierz poniżej) |
 | Telefon / tablet | ExoPlayer + skip intro/recap/outro + next episode overlay (dotyk) |
-| Desktop | VLCJ + fallback przeglądarka |
+| Desktop | VLCJ w oknie; głośność w overlay, pełny ekran dwuklikiem, raport postępu, autoplay z ustawień |
 
 ### Android TV — macierz pilota
 

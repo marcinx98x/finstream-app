@@ -4,32 +4,9 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.compose.multiplatform)
-}
-
-kotlin {
-    jvm("desktop")
-
-    sourceSets {
-        val desktopMain by getting {
-            dependencies {
-                implementation(compose.desktop.currentOs)
-                implementation(compose.runtime)
-                implementation(compose.foundation)
-                implementation(compose.material3)
-                implementation(compose.ui)
-                implementation(project(":shared"))
-                implementation(project(":core:designsystem"))
-                implementation(libs.koin.core)
-                implementation(libs.coil.compose)
-                implementation(libs.coil.network.ktor)
-                implementation(libs.kotlinx.serialization.json)
-                implementation(libs.ktor.client.cio)
-                implementation("uk.co.caprica:vlcj:4.8.3")
-            }
-        }
-    }
 }
 
 // MSI replaces a previous install only when ProductVersion increases (same upgradeUuid).
@@ -74,6 +51,44 @@ val desktopMsiVersion = if (!pinnedDesktopVersion.isNullOrEmpty()) {
     nextDesktopMsiVersion()
 } else {
     file("msi-build-version.txt").takeIf { it.exists() }?.readText()?.trim() ?: "1.0.1"
+}
+
+val generatedDesktopVersionDir = layout.buildDirectory.dir("generated/desktop-version")
+val generateDesktopAppVersion = tasks.register("generateDesktopAppVersion") {
+    val version = desktopMsiVersion
+    val outputDir = generatedDesktopVersionDir
+    outputs.dir(outputDir)
+    doLast {
+        val dir = outputDir.get().asFile
+        dir.mkdirs()
+        dir.resolve("app-version.txt").writeText(version)
+    }
+}
+
+kotlin {
+    jvm("desktop")
+
+    sourceSets {
+        val desktopMain by getting {
+            resources.srcDir(generatedDesktopVersionDir)
+            dependencies {
+                implementation(compose.desktop.currentOs)
+                implementation(compose.runtime)
+                implementation(compose.foundation)
+                implementation(compose.material3)
+                implementation(compose.materialIconsExtended)
+                implementation(compose.ui)
+                implementation(project(":shared"))
+                implementation(project(":core:designsystem"))
+                implementation(libs.koin.core)
+                implementation(libs.coil.compose)
+                implementation(libs.coil.network.ktor)
+                implementation(libs.kotlinx.serialization.json)
+                implementation(libs.ktor.client.cio)
+                implementation("uk.co.caprica:vlcj:4.8.3")
+            }
+        }
+    }
 }
 
 compose.desktop {
@@ -158,6 +173,13 @@ val prepareBundledVlc = tasks.register("prepareBundledVlc") {
         // First pass; prepareAppResources regenerates after Sync so timestamps match the MSI.
         regenerateVlcPluginsCache(root)
     }
+}
+
+tasks.matching {
+    it.name.contains("ProcessResources", ignoreCase = true) ||
+        it.name == "desktopProcessResources"
+}.configureEach {
+    dependsOn(generateDesktopAppVersion)
 }
 
 tasks.matching { it.name == "prepareAppResources" }.configureEach {

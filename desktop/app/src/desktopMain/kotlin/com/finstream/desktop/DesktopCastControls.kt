@@ -10,8 +10,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -25,6 +30,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.finstream.designsystem.theme.FinStreamColors
@@ -48,14 +55,21 @@ fun DesktopCastIconButton(
     onOpenPicker: (itemId: String, startTicks: Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Text(
-        text = S(Strings.StringKey.CAST_TO_DEVICE),
-        color = FinStreamColors.Accent,
-        style = MaterialTheme.typography.labelLarge,
+    Box(
         modifier = modifier
-            .clickable { onOpenPicker(itemId, startTicks) }
-            .padding(8.dp),
-    )
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable { onOpenPicker(itemId, startTicks) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Default.Cast,
+            contentDescription = S(Strings.StringKey.CAST_TO_DEVICE),
+            tint = Color.White,
+            modifier = Modifier.size(20.dp),
+        )
+    }
 }
 
 @Composable
@@ -212,12 +226,24 @@ fun DesktopCastBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = S(Strings.StringKey.CASTING_TO).format(session.deviceName),
-                color = FinStreamColors.TextPrimary,
-                style = MaterialTheme.typography.bodyMedium,
+            Row(
                 modifier = Modifier.weight(1f),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Cast,
+                    contentDescription = null,
+                    tint = FinStreamColors.Accent,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = S(Strings.StringKey.CASTING_TO).format(session.deviceName),
+                    color = FinStreamColors.TextPrimary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = if (session.isPaused) {

@@ -272,6 +272,7 @@ fun HeroBannerContent(
     synopsisMaxWidthOverride: androidx.compose.ui.unit.Dp? = null,
     focusBadges: List<TileFocusBadge> = emptyList(),
     focusBadgeScale: TileBadgeScale = TileBadgeScale.Tv,
+    emphasizePlayButton: Boolean = false,
 ) {
     val isFullBleedOverlay = layout == HeroBannerLayout.FullBleedOverlay
     val contentPaddingStart = contentPaddingStartOverride ?: when {
@@ -343,6 +344,7 @@ fun HeroBannerContent(
                         onNavigatePrevious = onNavigatePrevious,
                         onNavigateNext = onNavigateNext,
                         onFocusChanged = playOnFocusChanged,
+                        emphasized = emphasizePlayButton,
                     )
                     if (onListClick != null && !listLabel.isNullOrBlank()) {
                         HeroPillButton(
@@ -387,6 +389,7 @@ fun HeroBannerContent(
                             onNavigatePrevious = onNavigatePrevious,
                             onNavigateNext = onNavigateNext,
                             onFocusChanged = playOnFocusChanged,
+                            emphasized = emphasizePlayButton,
                         )
                         if (onListClick != null && !listLabel.isNullOrBlank()) {
                             HeroPillButton(
@@ -671,19 +674,30 @@ fun HeroBanner(
     heroHeightOverride: androidx.compose.ui.unit.Dp? = null,
     contentPaddingStartOverride: androidx.compose.ui.unit.Dp? = null,
     synopsisMaxWidthOverride: androidx.compose.ui.unit.Dp? = null,
+    cornerRadiusOverride: androidx.compose.ui.unit.Dp? = null,
+    useHeroPillButtons: Boolean = false,
+    emphasizePlayButton: Boolean = false,
+    layout: HeroBannerLayout = HeroBannerLayout.Standard,
+    focusBadges: List<TileFocusBadge> = emptyList(),
+    focusBadgeScale: TileBadgeScale = TileBadgeScale.Tv,
 ) {
     val sizeModifier = when {
         heroHeightOverride != null -> Modifier.height(heroHeightOverride)
         variant == HeroVariant.Mobile -> Modifier.aspectRatio(2f / 3f)
         else -> Modifier.height(FinStreamDimens.HeroHeightTv)
     }
+    val cornerRadius = cornerRadiusOverride ?: if (variant == HeroVariant.Mobile) {
+        FinStreamDimens.HeroBannerCornerMobile
+    } else {
+        null
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .then(sizeModifier)
             .then(
-                if (variant == HeroVariant.Mobile) {
-                    Modifier.clip(RoundedCornerShape(FinStreamDimens.HeroBannerCornerMobile))
+                if (cornerRadius != null) {
+                    Modifier.clip(RoundedCornerShape(cornerRadius))
                 } else {
                     Modifier
                 },
@@ -757,6 +771,11 @@ fun HeroBanner(
             playFocusProperties = playFocusProperties,
             contentPaddingStartOverride = contentPaddingStartOverride,
             synopsisMaxWidthOverride = synopsisMaxWidthOverride,
+            useHeroPillButtons = useHeroPillButtons,
+            emphasizePlayButton = emphasizePlayButton,
+            layout = layout,
+            focusBadges = focusBadges,
+            focusBadgeScale = focusBadgeScale,
         )
     }
 }

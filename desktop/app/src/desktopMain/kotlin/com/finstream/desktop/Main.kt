@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,8 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.finstream.designsystem.components.FinStreamAccentButton
@@ -82,7 +85,7 @@ fun main() = application {
             sharedModule(
                 storage,
                 storage,
-                jellyfinClientConfigForDesktop(),
+                jellyfinClientConfigForDesktop(DesktopAppVersion.current()),
                 com.finstream.shared.cache.DesktopBrowseSnapshotCache(),
             ),
         )
@@ -92,15 +95,20 @@ fun main() = application {
             com.finstream.shared.i18n.AppLanguage.fromCode(storage.getAppLanguageCode())
     }
 
+    val windowState = rememberWindowState(size = DesktopWindowSize)
     Window(
         onCloseRequest = ::exitApplication,
         title = S(Strings.StringKey.APP_NAME),
-        state = rememberWindowState(size = DesktopWindowSize),
+        state = windowState,
         resizable = true,
         icon = loadWindowIcon(),
     ) {
         FinStreamTheme {
-            DesktopApp(hostWindow = window)
+            DesktopApp(
+                hostWindow = window,
+                windowState = windowState,
+                onExitApplication = ::exitApplication,
+            )
         }
     }
 }
@@ -112,6 +120,7 @@ private enum class DesktopScreen {
     Main,
     Catalog,
     Player,
+    Settings,
 }
 
 private fun DesktopTab.toBrowseSection(): BrowseSection? = when (this) {
@@ -126,7 +135,12 @@ private fun DesktopTab.toBrowseSection(): BrowseSection? = when (this) {
 @Composable
 private fun DesktopApp(
     hostWindow: java.awt.Window,
+    windowState: WindowState,
+    onExitApplication: () -> Unit,
 ) {
+    val appLanguage by Strings.languageFlow.collectAsState()
+    @Suppress("UNUSED_VARIABLE")
+    val languageTick = appLanguage
     var screen by remember { mutableStateOf(DesktopScreen.Server) }
     var mainTab by remember { mutableStateOf(DesktopTab.Home) }
     var catalogType by remember { mutableStateOf<CatalogType?>(null) }
@@ -219,6 +233,7 @@ private fun DesktopApp(
                 )
                 DesktopScreen.Main -> Box(Modifier.fillMaxSize()) {
                     DesktopMainShell(
+                        hostWindow = hostWindow,
                         selectedTab = mainTab,
                         onTabSelected = { mainTab = it },
                         currentProfileName = currentProfileName,
@@ -233,12 +248,14 @@ private fun DesktopApp(
                             }
                         },
                         onManageProfiles = { screen = DesktopScreen.Profiles },
+                        onOpenSettings = { screen = DesktopScreen.Settings },
                         onSignOut = {
                             scope.launch {
                                 authRepository.logout()
                                 screen = DesktopScreen.Login
                             }
                         },
+                        hoverEnabled = selectedItemId == null,
                         onItemClick = { selectedItemId = it },
                         onPlayClick = { id, ticks ->
                             // 0 means "auto" so Series can resolve to an in-progress episode.
@@ -275,13 +292,27 @@ private fun DesktopApp(
                         itemId = itemId,
                         startTicks = playerStartTicks,
                         hostWindow = hostWindow,
-                        onBack = { screen = DesktopScreen.Main },
+                        windowState = windowState,
+                        onBack = { playedItemId ->
+                            libraryRepository.requestPlaybackProgressRefresh(playedItemId)
+                            if (windowState.placement == WindowPlacement.Fullscreen) {
+                                windowState.placement = WindowPlacement.Floating
+                            }
+                            screen = DesktopScreen.Main
+                        },
                         onPlayItem = { id, ticks ->
                             playerItemId = id
                             playerStartTicks = ticks
                         },
                     )
                 }
+                DesktopScreen.Settings -> DesktopSettingsScreen(
+                    onBack = { screen = DesktopScreen.Main },
+                    onServerChanged = {
+                        screen = DesktopScreen.Login
+                    },
+                    onExitForInstall = onExitApplication,
+                )
             }
         }
     }
@@ -298,6 +329,7 @@ private fun DesktopApp(
 
 @Composable
 private fun DesktopMainShell(
+    hostWindow: java.awt.Window,
     selectedTab: DesktopTab,
     onTabSelected: (DesktopTab) -> Unit,
     currentProfileName: String?,
@@ -306,12 +338,14 @@ private fun DesktopMainShell(
     profileImageUrl: (SavedProfile) -> String?,
     onSwitchProfile: (SavedProfile) -> Unit,
     onManageProfiles: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSignOut: () -> Unit,
+    hoverEnabled: Boolean,
     onItemClick: (String) -> Unit,
     onPlayClick: (String, Long) -> Unit,
     onViewAllCatalog: (CatalogType) -> Unit,
 ) {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(FinStreamColors.Background)
@@ -342,6 +376,35 @@ private fun DesktopMainShell(
                 }
             },
     ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(top = DesktopNavHeight),
+        ) {
+            when (selectedTab) {
+                DesktopTab.Search -> DesktopSearchScreen(onItemClick = onItemClick)
+                DesktopTab.MyList -> DesktopBrowseScreen(
+                    section = BrowseSection.MyList,
+                    myListGrid = true,
+                    hoverEnabled = hoverEnabled,
+                    hostWindow = hostWindow,
+                    onItemClick = onItemClick,
+                    onPlayClick = onPlayClick,
+                    onViewAllCatalog = onViewAllCatalog,
+                )
+                else -> {
+                    val section = selectedTab.toBrowseSection() ?: BrowseSection.Home
+                    DesktopBrowseScreen(
+                        section = section,
+                        hoverEnabled = hoverEnabled,
+                        hostWindow = hostWindow,
+                        onItemClick = onItemClick,
+                        onPlayClick = onPlayClick,
+                        onViewAllCatalog = onViewAllCatalog,
+                    )
+                }
+            }
+        }
         DesktopTopNav(
             selectedTab = selectedTab,
             onTabSelected = onTabSelected,
@@ -351,29 +414,10 @@ private fun DesktopMainShell(
             profileImageUrl = profileImageUrl,
             onSwitchProfile = onSwitchProfile,
             onManageProfiles = onManageProfiles,
+            onOpenSettings = onOpenSettings,
             onSignOut = onSignOut,
+            modifier = Modifier.align(Alignment.TopCenter),
         )
-        Box(Modifier.weight(1f).fillMaxSize()) {
-            when (selectedTab) {
-                DesktopTab.Search -> DesktopSearchScreen(onItemClick = onItemClick)
-                DesktopTab.MyList -> DesktopBrowseScreen(
-                    section = BrowseSection.MyList,
-                    myListGrid = true,
-                    onItemClick = onItemClick,
-                    onPlayClick = onPlayClick,
-                    onViewAllCatalog = onViewAllCatalog,
-                )
-                else -> {
-                    val section = selectedTab.toBrowseSection() ?: BrowseSection.Home
-                    DesktopBrowseScreen(
-                        section = section,
-                        onItemClick = onItemClick,
-                        onPlayClick = onPlayClick,
-                        onViewAllCatalog = onViewAllCatalog,
-                    )
-                }
-            }
-        }
     }
 }
 

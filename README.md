@@ -106,7 +106,7 @@ A Jellyfin client for phone, tablet, Android TV and desktop — Kotlin Multiplat
 - Android SDK Platform 36 (compileSdk 36, targetSdk 35, minSdk 24)
 - Jellyfin Server **10.11+** (tested with 10.11.11)
 - **FinStream** plugin installed on the server + a TMDB key (see [Jellyfin plugin](#jellyfin-plugin-plugin))
-- Optional: **.NET 9 SDK** or newer (to build the plugin), **VLC** on the PC (playback in the desktop version)
+- Optional: **.NET 9 SDK** or newer (to build the plugin). The Windows MSI bundles VLC; running `:desktop:app:run` from source can use a system VLC install if bundled libraries are not prepared.
 
 Tool versions: Gradle 8.13 (wrapper), Kotlin 2.1.0, Compose Multiplatform 1.7.3, Media3 1.5.1, libmpv 1.0.0.
 
@@ -228,17 +228,17 @@ Installing from a USB stick (no adb): copy the file with the highest `vc` from *
 - They append `-RC` to `versionName` and the file name (also visible in the app, e.g. on the TV profile screen).
 - They copy the APK to `dist\`; older files are kept.
 
-### In-app updates (TV + Mobile)
+### In-app updates (TV, Mobile, PC)
 
-Phone and TV check for newer APKs via Settings → **Update** / **Aktualizacja**. The apps fetch:
+Phone, TV, and the Windows desktop app check for newer builds via Settings → **Update** / **Aktualizacja**. The apps fetch:
 
 `https://github.com/marcinx98x/finstream-app/releases/latest/download/latest.json`
 
 To publish an update:
 
 1. Run `.\scripts\build-release.ps1` — outputs APKs, MSI, plugin zip, and `latest.json` under `dist\release\`.
-2. Create a GitHub Release and upload at least `FinStream-TV-*.apk`, `FinStream-Mobile-*.apk`, and `latest.json` (asset names must match the URLs inside `latest.json`).
-3. On the device, open Settings → Update → **Update** to download and install. The device must allow installs from this app (unknown sources). Updates must be signed with the same key as the installed build.
+2. Create a GitHub Release and upload at least `FinStream-TV-*.apk`, `FinStream-Mobile-*.apk`, `FinStream-PC-*.msi`, and `latest.json` (asset names must match the URLs inside `latest.json`).
+3. On the device, open Settings → Update → **Update** to download and install. Android must allow installs from this app (unknown sources). APK updates must be signed with the same key as the installed build. On PC, **Update** downloads the MSI, starts `msiexec`, and closes FinStream so Windows can replace the install (UAC prompt).
 
 #### TV — tab loading
 
@@ -285,7 +285,7 @@ After a profile is selected, Home paints tier1 first; Movies / Series / My List 
 
 > **Early stage:** the desktop app is a preview. It lags behind the phone and TV apps, some features are missing or unfinished, and bugs are expected.
 
-Requires **VLC** (64-bit) to be installed — the player uses VLCJ 4.8.3 and does not bundle VLC libraries; without it playback fails with an error.
+The packaged MSI bundles VLC 3.0.21 (VLCJ 4.8.3). Running from source (`:desktop:app:run`) uses bundled libraries when they were prepared, otherwise a system VLC install.
 
 ```powershell
 .\gradlew.bat :desktop:app:run          # run from source
@@ -295,6 +295,8 @@ Requires **VLC** (64-bit) to be installed — the player uses VLCJ 4.8.3 and doe
 - The MSI ends up in `desktop\app\build\compose\binaries\main\msi\FinStream-<version>.msi` — it is **not** copied to `dist\` automatically.
 - The MSI version lives in `desktop/app/msi-build-version.txt` (gitignored) and bumps itself on every `packageMsi` / `packageReleaseMsi`.
 - **Shell** — top nav like the FinStream web app (Home · Series · Movies · New & Hot · My List), Who's Watching, details modal, hover on tiles.
+- **Settings** — profile menu → Settings: server URL, language PL/EN, playback (resolution, mode, default audio/subtitles, autoplay next episode), in-app MSI updates.
+- **Player** — VLC in-window; progress reports to Jellyfin; volume, mute, fullscreen; Continue Watching refreshes after leaving playback.
 - **Cast to TV** — from the details modal (the profile must be saved on FinStream Android TV); Play/Pause/Stop bar like on the phone (see [Cast to TV](#cast-to-tv)).
 - The MSI creates Start menu and desktop shortcuts; default install location is `C:\Program Files\FinStream\`.
 

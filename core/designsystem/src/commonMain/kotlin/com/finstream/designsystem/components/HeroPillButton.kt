@@ -56,17 +56,19 @@ fun HeroPillButton(
     compact: Boolean = false,
     fullWidth: Boolean = false,
     tightVerticalStack: Boolean = false,
+    emphasized: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val shape = RoundedCornerShape(FinStreamDimens.NavPillCorner)
+    val filled = emphasized || isFocused
     val backgroundColor = when {
-        isFocused -> FinStreamColors.TextPrimary
+        filled -> FinStreamColors.TextPrimary
         ghostUnfocused -> Color.Transparent
         else -> FinStreamColors.ButtonSecondary
     }
     val contentColor = when {
-        isFocused -> FinStreamColors.ButtonPrimaryText
+        filled -> FinStreamColors.ButtonPrimaryText
         else -> FinStreamColors.TextPrimary
     }
     val pillHeight = if (compact) FinStreamDimens.DetailHeroPillHeight else FinStreamDimens.HeroPillHeight
