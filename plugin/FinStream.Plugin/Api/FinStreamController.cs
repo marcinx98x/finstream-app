@@ -11,8 +11,10 @@ using Jellyfin.Plugin.FinStream.Configuration;
 using Jellyfin.Plugin.FinStream.Services;
 using MediaBrowser.Common.Api;
 using MediaBrowser.Common.Configuration;
+using MediaBrowser.Common.Updates;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Updates;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -342,6 +344,144 @@ public sealed class FinStreamController : ControllerBase
             hasTvdbKey: HasTvdbKeyConfigured()));
     }
 
+    /// <summary>
+    /// Admin-only: compare the installed plugin with the GitHub Releases <c>latest.json</c> channel.
+    /// </summary>
+    [HttpGet("PluginUpdate")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(typeof(PluginUpdateStatusResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PluginUpdateStatusResponse>> PluginUpdate(CancellationToken cancellationToken)
+    {
+        var installed = Plugin.Instance?.Version ?? new Version(0, 0, 0, 0);
+        var check = await CheckPluginUpdateAsync(installed, cancellationToken).ConfigureAwait(false);
+        return Ok(ToStatusResponse(check));
+    }
+
+    /// <summary>
+    /// Admin-only: download and stage a newer plugin zip from the GitHub Releases channel.
+    /// Jellyfin requires a restart before the new version loads.
+    /// </summary>
+    [HttpPost("PluginUpdate")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(typeof(PluginUpdateStatusResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<PluginUpdateStatusResponse>> InstallPluginUpdate(CancellationToken cancellationToken)
+    {
+        var plugin = Plugin.Instance;
+        if (plugin is null)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "plugin_unavailable" });
+        }
+
+        var check = await CheckPluginUpdateAsync(plugin.Version, cancellationToken).ConfigureAwait(false);
+        if (!check.Ok || check.Package is null)
+        {
+            return BadRequest(ToStatusResponse(check));
+        }
+
+        if (!check.UpdateAvailable)
+        {
+            return Conflict(ToStatusResponse(check));
+        }
+
+        var installer = HttpContext.RequestServices.GetService<IInstallationManager>();
+        if (installer is null)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "installer_unavailable" });
+        }
+
+        if (!Version.TryParse(check.Package.Version, out var remoteVersion))
+        {
+            return BadRequest(ToStatusResponse(PluginUpdateManifest.Evaluate("{}", plugin.Version)));
+        }
+
+        var packageInfo = new PackageInfo
+        {
+            Id = plugin.Id,
+            Name = plugin.Name,
+            Description = plugin.Description,
+            Overview = "Server-side browse layout and Top 10 for FinStream",
+            Owner = "finstream",
+            Category = "General",
+        };
+
+        await installer.InstallPackage(
+                new InstallationInfo
+                {
+                    Id = plugin.Id,
+                    Name = plugin.Name,
+                    Version = remoteVersion,
+                    Changelog = check.Package.Changelog,
+                    SourceUrl = check.Package.ZipUrl,
+                    Checksum = check.Package.Checksum,
+                    PackageInfo = packageInfo,
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        var response = ToStatusResponse(check);
+        response.RestartRequired = true;
+        return Ok(response);
+    }
+
+    private async Task<PluginUpdateManifest.CheckResult> CheckPluginUpdateAsync(
+        Version installed,
+        CancellationToken cancellationToken)
+    {
+        var httpFactory = HttpContext.RequestServices.GetService<IHttpClientFactory>();
+        if (httpFactory is null)
+        {
+            return new PluginUpdateManifest.CheckResult
+            {
+                Ok = false,
+                Error = "http_unavailable",
+                InstalledVersion = installed.ToString(),
+            };
+        }
+
+        try
+        {
+            var client = httpFactory.CreateClient();
+            using var request = new HttpRequestMessage(HttpMethod.Get, PluginUpdateManifest.ManifestUrl);
+            request.Headers.UserAgent.ParseAdd("FinStream-Plugin");
+            using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return new PluginUpdateManifest.CheckResult
+                {
+                    Ok = false,
+                    Error = "manifest_unavailable",
+                    InstalledVersion = installed.ToString(),
+                };
+            }
+
+            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return PluginUpdateManifest.Evaluate(json, installed);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
+        {
+            return new PluginUpdateManifest.CheckResult
+            {
+                Ok = false,
+                Error = "manifest_unavailable",
+                InstalledVersion = installed.ToString(),
+            };
+        }
+    }
+
+    private static PluginUpdateStatusResponse ToStatusResponse(PluginUpdateManifest.CheckResult check) =>
+        new()
+        {
+            Ok = check.Ok,
+            Error = check.Error,
+            InstalledVersion = check.InstalledVersion,
+            AvailableVersion = check.AvailableVersion,
+            Changelog = check.Changelog,
+            UpdateAvailable = check.UpdateAvailable,
+            RestartRequired = false,
+        };
+
     private bool TryCreateTop10Services(
         out Top10CacheStore cache,
         out Top10RefreshService refresh,
@@ -525,5 +665,53 @@ public sealed class FinStreamController : ControllerBase
 
         [JsonPropertyName("seriesUpdatedAt")]
         public DateTime? SeriesUpdatedAt { get; set; }
+    }
+
+    /// <summary>
+    /// Admin JSON body for plugin update checks and installs.
+    /// </summary>
+    public sealed class PluginUpdateStatusResponse
+    {
+        /// <summary>
+        /// Gets or sets a value indicating whether the GitHub channel was read.
+        /// </summary>
+        [JsonPropertyName("ok")]
+        public bool Ok { get; set; }
+
+        /// <summary>
+        /// Gets or sets a machine-readable error.
+        /// </summary>
+        [JsonPropertyName("error")]
+        public string? Error { get; set; }
+
+        /// <summary>
+        /// Gets or sets the installed plugin version.
+        /// </summary>
+        [JsonPropertyName("installedVersion")]
+        public string InstalledVersion { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets or sets the version published on GitHub.
+        /// </summary>
+        [JsonPropertyName("availableVersion")]
+        public string? AvailableVersion { get; set; }
+
+        /// <summary>
+        /// Gets or sets the published changelog.
+        /// </summary>
+        [JsonPropertyName("changelog")]
+        public string? Changelog { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether a newer version is available.
+        /// </summary>
+        [JsonPropertyName("updateAvailable")]
+        public bool UpdateAvailable { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether Jellyfin must be restarted.
+        /// </summary>
+        [JsonPropertyName("restartRequired")]
+        public bool RestartRequired { get; set; }
     }
 }

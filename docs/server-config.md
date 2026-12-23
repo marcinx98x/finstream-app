@@ -23,11 +23,13 @@ Aplikacja **FinStream** konfiguruje serwer w runtime (ekran onboarding) — nie 
 
 Wtyczka Jellyfin przechowuje **jedną** konfigurację rzędów dla całego serwera oraz klucze **TMDB**, **TheTVDB** i **PIN TheTVDB** (tylko na serwerze). Klienci odczytują layout (`GET /FinStream/BrowseConfig`), Top 10 (`GET /FinStream/Top10`), podobne filmy i kolekcje (TMDB dla filmów, TheTVDB dla uniwersów seriali). Slot `Country` wybiera kraj produkcji (np. `united_kingdom`); treść rzędów (Resume, gatunki, katalogi, filtrowanie `ProductionLocations`) nadal pochodzi z API Jellyfin / klienta — wtyczka nie jest serwerem browse.
 
-### Instalacja (ręczna / sideload)
+### Instalacja (ręczna / sideload) — tylko pierwszy raz
+
+Folder wgrywasz ręcznie tylko przy pierwszej instalacji albo gdy wtyczka ma status `Malfunctioned`. Kolejne wersje instaluje przycisk **Aktualizuj** na zakładce **API**.
 
 1. Zatrzymaj Jellyfin (kontener / usługę).
 2. Usuń stare foldery `plugins/FinStream*` (wszystkie wersje).
-3. Skopiuj cały folder [`plugin/FinStream/`](../plugin/FinStream/) (zawiera `Jellyfin.Plugin.FinStream.dll` + `meta.json`, aktualnie wersja **1.2.0.0**) do katalogu pluginów Jellyfin **w to samo miejsce, gdzie działało 1.0.0**:
+3. Skopiuj cały folder [`plugin/FinStream/`](../plugin/FinStream/) (zawiera `Jellyfin.Plugin.FinStream.dll` + `meta.json`, aktualnie wersja **1.2.5.0**) do katalogu pluginów Jellyfin **w to samo miejsce, gdzie działało 1.0.0**:
 
 | Platforma | Ścieżka docelowa |
 |---|---|
@@ -46,6 +48,17 @@ Wtyczka Jellyfin przechowuje **jedną** konfigurację rzędów dla całego serwe
    - **Save**,
    - kliknij **Refresh Top 10 and Collections Now** (PL: **Odśwież Top 10 i kolekcje teraz**; pierwsze skanowanie kolekcji może potrwać kilka minut).
 
+### Aktualizacja wtyczki (przycisk, nie folder)
+
+Od wersji **1.2.5.0** nie kopiuj ponownie folderu `plugin/FinStream/` przy zwykłym update.
+
+1. Opublikuj GitHub Release z `FinStream-Plugin-*.zip` oraz `latest.json` z kanałem `plugin` (tak samo jak aktualizacje aplikacji).
+2. Dashboard → Plugins → FinStream → **API** → **Sprawdź aktualizację**.
+3. Jeśli jest nowsza wersja, kliknij **Aktualizuj**.
+4. Zrestartuj Jellyfin.
+
+Przycisk bierze zip z tego samego GitHub Release co aplikacje. Folder wgrywasz ręcznie tylko gdy wtyczka nie wstaje (`Malfunctioned`) albo znika po restarcie.
+
 ### Gdy wtyczka znika po restarcie
 
 Jellyfin po nieudanym loacie zapisuje w `meta.json` status `Malfunctioned` / `NotSupported`. Przy **następnym** restarcie `DiscoverPlugins` **kasuje cały folder** takiej wtyczki. Nadpisanie samego DLL na starym `meta.json` z złym statusem też kończy się usunięciem.
@@ -53,7 +66,7 @@ Jellyfin po nieudanym loacie zapisuje w `meta.json` status `Malfunctioned` / `No
 **To nie jest zła ścieżka Dockera** — 1.0.0 działało w tym samym miejscu. Regresja 1.1.x to crash loadu (m.in. `IPluginServiceRegistrator`). **1.1.8.0** = stabilny load **bez** registratora + scheduled Top 10 (startup + daily 03:00) + Top 10 tylko z TMDB (klient bez fallbacku ocen).
 
 1. Stop Jellyfin → usuń **całe** `plugins/FinStream*` (tam gdzie działało 1.0.0) — nie kopiuj DLL „na wierzch”.
-2. Wgraj świeży build (aktualnie **1.2.0.0**) z `"status": "Active"`.
+2. Wgraj świeży build (aktualnie **1.2.5.0**) z `"status": "Active"`.
 3. Po **pierwszym** starcie (zanim zniknie): otwórz `meta.json` — jeśli nie `Active`, skopiuj logi `PluginManager` / `Failed to load` / `Disabling plugin`.
 4. Logi: `Failed to load assembly`, `Disabling plugin`, `Deleting`, `FinStream`.
 5. Wyłącz zadanie **Update Plugins** przy starcie, jeśli sideload GUID jest ruszany automatycznie.
@@ -70,7 +83,7 @@ powershell -ExecutionPolicy Bypass -File plugin/pack.ps1
 
 To zwykle oznacza **pustą zapisaną konfigurację** wtyczki (XML). Nowsze buildy zwracają wtedy pełne defaulty, ale stary plik config może zostać.
 
-1. Podmień folder `plugin/FinStream/` na serwerze (świeży DLL z `pack.ps1`) i **zrestartuj** Jellyfin.
+1. Jeśli wtyczka wstaje: Dashboard → Plugins → FinStream → **API** → **Aktualizuj**, potem **zrestartuj** Jellyfin. Folder podmieniaj tylko gdy plugin nie ładuje się.
 2. Dashboard → Plugins → FinStream → **Save** (bez zmian — utrwala defaulty).
 3. Albo usuń `plugins/configurations/Jellyfin.Plugin.FinStream.xml` (lub podobną nazwę z GUID/nazwą FinStream) i zrestartuj — wtyczka stworzy config od zera.
 4. W aplikacji wymuś odświeżenie Home (wyjdź/wejdź lub przeinstaluj APK z nową migracją klienta).
@@ -100,7 +113,7 @@ Jeśli Ping zwraca 404, DLL nie jest załadowana (zły folder, brak restartu, up
 - Kliknij **Refresh Top 10 and Collections Now** (ten sam panel API), żeby nie czekać na harmonogram. Zadanie **Refresh FinStream Top 10** działa też automatycznie przy starcie serwera i codziennie o 03:00 (Dashboard → Scheduled Tasks).
 - Klucze **nie trafiają** do aplikacji — Top 10 i kolekcje liczy wtyczka.
 - Jeśli `GET /FinStream/Top10` chwilowo nie może odświeżyć TMDB, wtyczka zwraca `HTTP 200` z pustą listą; klient **nie** podstawia `CommunityRating`.
-- **Docker:** zatrzymaj kontener, **usuń** folder FinStream w tym samym `plugins/`, gdzie działało 1.0.0, wgraj [`plugin/FinStream/`](../plugin/FinStream/) (aktualna wersja), sprawdź `"status": "Active"`, potem start.
+- **Docker, zwykły update:** Dashboard → Plugins → FinStream → **API** → **Aktualizuj**, potem restart kontenera. Folder `plugins/FinStream` podmieniaj tylko przy pierwszej instalacji albo `Malfunctioned`.
 - Szczegóły: [`docs/tmdb-top10.md`](tmdb-top10.md).
 
 ### Gatunki w wielu językach
@@ -149,6 +162,8 @@ Tylko administrator (używane przez stronę konfiguracji):
 
 - `POST /FinStream/RefreshTop10` — odświeża Top 10 i kolekcje
 - `GET /FinStream/Top10Status` — stan kluczy, liczniki, czasy odświeżenia
+- `GET /FinStream/PluginUpdate` — porównuje zainstalowaną wtyczkę z kanałem `plugin` w GitHub `latest.json`
+- `POST /FinStream/PluginUpdate` — pobiera nowszy zip przez instalator Jellyfin; wymagany restart serwera
 
 ## Konta testowe
 

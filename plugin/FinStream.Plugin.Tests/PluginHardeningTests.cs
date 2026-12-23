@@ -4,6 +4,7 @@ using Jellyfin.Plugin.FinStream.Configuration;
 using Jellyfin.Plugin.FinStream.Services;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Serialization;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -110,9 +111,82 @@ public sealed class PluginHardeningTests : IDisposable
         await Task.WhenAll(tasks);
 
         var hits = _countingHandler.RequestCount - before;
-        // trending×2 + popular movies×2 + popular tv×2 = 6 under one RefreshAll.
-        Assert.True(hits is >= 1 and <= 6, $"Expected a single RefreshAll (≤6 HTTP calls), got {hits}");
+        // trending×2 + popular movies×2 + popular tv page 1 (empty → stop) = 5 under one RefreshAll.
+        Assert.True(hits is >= 1 and <= 5, $"Expected a single RefreshAll (≤5 HTTP calls), got {hits}");
         Assert.False(cache.NeedsRefresh(Top10CacheStore.Top10Scope.Home, TimeSpan.FromHours(12)));
+    }
+
+    [Fact]
+    public async Task GetPopularTvPage_SkipsNewsTalkRealitySoap()
+    {
+        _server
+            .Given(Request.Create().WithPath("/3/tv/popular").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(
+                """
+                {"results":[
+                  {"id":1,"genre_ids":[10767,35]},
+                  {"id":1399,"genre_ids":[10765,18,10759]},
+                  {"id":2,"genre_ids":[10763]},
+                  {"id":3,"genre_ids":[10764]},
+                  {"id":4,"genre_ids":[10766]},
+                  {"id":456,"genre_ids":[16,35]}
+                ]}
+                """));
+
+        var page = await _tmdb.GetPopularTvPageAsync("test-key", 1, CancellationToken.None);
+
+        Assert.Equal(6, page.UnfilteredCount);
+        Assert.Equal(new[] { 1399, 456 }, page.Entries.Select(e => e.Id).ToArray());
+        Assert.All(page.Entries, e => Assert.Equal("tv", e.MediaKind));
+    }
+
+    [Fact]
+    public async Task RefreshAll_SeriesTop10_PagesUntilLibraryMatchesAndSkipsTalkShows()
+    {
+        ClearStaticBackoff();
+        EnsurePluginWithTmdbKey();
+        _server.Given(Request.Create().WithPath("/3/trending/all/day").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody("{\"results\":[]}"));
+        _server.Given(Request.Create().WithPath("/3/movie/popular").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody("{\"results\":[]}"));
+        _server.Given(Request.Create().WithPath("/3/tv/popular").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody("{\"results\":[]}"));
+
+        var talkShow = SeriesWithTmdb("1");
+        var got = SeriesWithTmdb("1399");
+        var simpsons = SeriesWithTmdb("456");
+        var house = SeriesWithTmdb("1408");
+        var libraryItems = new BaseItem[] { talkShow, got, simpsons, house };
+
+        _server
+            .Given(Request.Create().WithPath("/3/tv/popular").WithParam("page", "1").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(
+                """
+                {"results":[
+                  {"id":1,"genre_ids":[10767]},
+                  {"id":1399,"genre_ids":[18,10765]}
+                ]}
+                """));
+        _server
+            .Given(Request.Create().WithPath("/3/tv/popular").WithParam("page", "2").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(
+                """
+                {"results":[
+                  {"id":456,"genre_ids":[16,35]},
+                  {"id":1408,"genre_ids":[18]}
+                ]}
+                """));
+
+        var cache = CreateTop10Store();
+        var refresh = CreateRefreshService(cache, libraryItems);
+        await refresh.RefreshAllAsync(CancellationToken.None);
+
+        var series = cache.Get(Top10CacheStore.Top10Scope.Series);
+        Assert.Equal(3, series.ItemIds.Count);
+        Assert.Equal(
+            new[] { got.Id.ToString("D"), simpsons.Id.ToString("D"), house.Id.ToString("D") },
+            series.ItemIds);
+        Assert.DoesNotContain(talkShow.Id.ToString("D"), series.ItemIds);
     }
 
     [Fact]
@@ -254,10 +328,18 @@ public sealed class PluginHardeningTests : IDisposable
         field?.SetValue(null, null);
     }
 
-    private Top10RefreshService CreateRefreshService(Top10CacheStore cache)
+    private static Series SeriesWithTmdb(string tmdbId) =>
+        new()
+        {
+            Name = "Series " + tmdbId,
+            Id = Guid.NewGuid(),
+            ProviderIds = new Dictionary<string, string> { ["Tmdb"] = tmdbId },
+        };
+
+    private Top10RefreshService CreateRefreshService(Top10CacheStore cache, IReadOnlyList<BaseItem>? libraryItems = null)
     {
         var library = new Mock<ILibraryManager>();
-        library.Setup(l => l.GetItemList(It.IsAny<InternalItemsQuery>())).Returns(Array.Empty<BaseItem>());
+        library.Setup(l => l.GetItemList(It.IsAny<InternalItemsQuery>())).Returns(libraryItems ?? Array.Empty<BaseItem>());
         library.Setup(l => l.GetItemById(It.IsAny<Guid>())).Returns((BaseItem?)null);
 
         var collection = new MovieCollectionCacheStore(CreatePaths(), NullLogger<MovieCollectionCacheStore>.Instance);

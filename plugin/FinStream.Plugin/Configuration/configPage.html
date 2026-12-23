@@ -118,6 +118,22 @@
                         <span data-i18n="refreshTop10">Refresh Top 10 and Collections Now</span>
                     </button>
                     <p class="fieldDescription" id="refreshTop10Status" style="margin-top:0.5em;"></p>
+                    <h3 class="sectionTitle" data-i18n="pluginUpdateTitle" style="margin-top:1.5em;">Plugin update</h3>
+                    <p class="fieldDescription" data-i18n="pluginUpdateHelp">
+                        Checks the same GitHub Release channel as the FinStream apps. After Update, restart Jellyfin.
+                    </p>
+                    <p class="fieldDescription" id="pluginUpdateInstalled"></p>
+                    <p class="fieldDescription" id="pluginUpdateStatus"></p>
+                    <p class="fieldDescription" id="pluginUpdateChangelog"></p>
+                    <button is="emby-button" type="button" class="raised block" id="checkPluginUpdateBtn">
+                        <span data-i18n="pluginUpdateCheck">Check for update</span>
+                    </button>
+                    <button is="emby-button" type="button" class="raised block" id="installPluginUpdateBtn" disabled>
+                        <span data-i18n="pluginUpdateInstall">Update</span>
+                    </button>
+                    <button is="emby-button" type="button" class="raised block" id="restartAfterPluginUpdateBtn" style="display:none;">
+                        <span data-i18n="pluginUpdateRestart">Restart Jellyfin</span>
+                    </button>
                 </div>
 
                 <br />
@@ -224,6 +240,21 @@
                     tvdbPinHelp: 'Subscriber PIN from thetvdb.com (required for user-supported API keys). Leave empty if your project key does not need a PIN.',
                     apiRefreshHelp: 'After saving the key, click <strong>Refresh Top 10 and Collections Now</strong> below (first collection scan can take several minutes). Jellyfin also runs <strong>Refresh FinStream Top 10</strong> on startup and daily at 03:00 (Dashboard → Scheduled Tasks).',
                     refreshTop10: 'Refresh Top 10 and Collections Now',
+                    pluginUpdateTitle: 'Plugin update',
+                    pluginUpdateHelp: 'Checks the same GitHub Release channel as the FinStream apps. After Update, restart Jellyfin.',
+                    pluginUpdateCheck: 'Check for update',
+                    pluginUpdateInstall: 'Update',
+                    pluginUpdateRestart: 'Restart Jellyfin',
+                    pluginUpdateInstalled: 'Installed version: {version}',
+                    pluginUpdateAvailable: 'Update available: {version}',
+                    pluginUpdateCurrent: 'The plugin is up to date.',
+                    pluginUpdateChecking: 'Checking GitHub for a plugin update…',
+                    pluginUpdateInstalling: 'Downloading and staging the plugin update…',
+                    pluginUpdateRestartNeeded: 'Update staged. Restart Jellyfin to load the new plugin.',
+                    pluginUpdateRestartManual: 'Update staged. Restart Jellyfin from Dashboard to load the new plugin.',
+                    pluginUpdateMissingChannel: 'This GitHub Release has no plugin channel yet. Upload the plugin zip and latest.json, then try again.',
+                    pluginUpdateFailed: 'Could not check or install the plugin update. Check Jellyfin logs for FinStream.',
+                    pluginUpdateConfirmRestart: 'Restart Jellyfin now to finish the plugin update?',
                     save: 'Save',
                     dragReorder: 'Drag to reorder',
                     slotName: 'Name',
@@ -296,6 +327,21 @@
                     tvdbPinHelp: 'PIN subskrybenta z thetvdb.com (wymagany dla kluczy użytkownika). Zostaw puste, jeśli klucz projektu nie wymaga PIN-u.',
                     apiRefreshHelp: 'Po zapisaniu klucza kliknij poniżej <strong>Odśwież Top 10 i kolekcje teraz</strong> (pierwsze skanowanie kolekcji może potrwać kilka minut). Jellyfin uruchamia też <strong>Refresh FinStream Top 10</strong> przy starcie i codziennie o 03:00 (Dashboard → Scheduled Tasks).',
                     refreshTop10: 'Odśwież Top 10 i kolekcje teraz',
+                    pluginUpdateTitle: 'Aktualizacja wtyczki',
+                    pluginUpdateHelp: 'Sprawdza ten sam kanał GitHub Release co aplikacje FinStream. Po Aktualizuj zrestartuj Jellyfin.',
+                    pluginUpdateCheck: 'Sprawdź aktualizację',
+                    pluginUpdateInstall: 'Aktualizuj',
+                    pluginUpdateRestart: 'Zrestartuj Jellyfin',
+                    pluginUpdateInstalled: 'Zainstalowana wersja: {version}',
+                    pluginUpdateAvailable: 'Dostępna aktualizacja: {version}',
+                    pluginUpdateCurrent: 'Wtyczka jest aktualna.',
+                    pluginUpdateChecking: 'Sprawdzanie aktualizacji wtyczki na GitHub…',
+                    pluginUpdateInstalling: 'Pobieranie i przygotowanie aktualizacji wtyczki…',
+                    pluginUpdateRestartNeeded: 'Aktualizacja przygotowana. Zrestartuj Jellyfin, żeby załadować nową wtyczkę.',
+                    pluginUpdateRestartManual: 'Aktualizacja przygotowana. Zrestartuj Jellyfin z Dashboard, żeby załadować nową wtyczkę.',
+                    pluginUpdateMissingChannel: 'Ten GitHub Release nie ma jeszcze kanału wtyczki. Wgraj zip wtyczki i latest.json, potem spróbuj ponownie.',
+                    pluginUpdateFailed: 'Nie udało się sprawdzić lub zainstalować aktualizacji wtyczki. Sprawdź logi Jellyfin dla FinStream.',
+                    pluginUpdateConfirmRestart: 'Zrestartować Jellyfin teraz, żeby dokończyć aktualizację wtyczki?',
                     save: 'Zapisz',
                     dragReorder: 'Przeciągnij, aby zmienić kolejność',
                     slotName: 'Nazwa',
@@ -406,6 +452,9 @@
             }
             if (opts.refreshStatus || FinStreamConfig.lastTop10Status !== null) {
                 renderTop10Status(FinStreamConfig.lastTop10Status);
+            }
+            if (FinStreamConfig.lastPluginUpdate) {
+                renderPluginUpdate(FinStreamConfig.lastPluginUpdate);
             }
         }
 
@@ -1131,6 +1180,72 @@
             });
         }
 
+        function pluginUpdateErrorText(error) {
+            if (error === 'missing_channel') {
+                return t('pluginUpdateMissingChannel');
+            }
+            return t('pluginUpdateFailed');
+        }
+
+        function renderPluginUpdate(status) {
+            FinStreamConfig.lastPluginUpdate = status || null;
+            var installedEl = document.querySelector('#pluginUpdateInstalled');
+            var statusEl = document.querySelector('#pluginUpdateStatus');
+            var changelogEl = document.querySelector('#pluginUpdateChangelog');
+            var installBtn = document.querySelector('#installPluginUpdateBtn');
+            var restartBtn = document.querySelector('#restartAfterPluginUpdateBtn');
+            if (!installedEl || !statusEl || !changelogEl || !installBtn || !restartBtn) {
+                return;
+            }
+            var installed = (status && (status.installedVersion || status.InstalledVersion)) || '';
+            installedEl.textContent = t('pluginUpdateInstalled').replace('{version}', installed || '—');
+            changelogEl.textContent = '';
+            restartBtn.style.display = 'none';
+            installBtn.disabled = true;
+            if (!status) {
+                statusEl.textContent = '';
+                return;
+            }
+            if (status.restartRequired || status.RestartRequired) {
+                statusEl.textContent = t('pluginUpdateRestartNeeded');
+                if (ApiClient.restartServer) {
+                    restartBtn.style.display = '';
+                } else {
+                    statusEl.textContent = t('pluginUpdateRestartManual');
+                }
+                return;
+            }
+            if (!(status.ok || status.Ok)) {
+                statusEl.textContent = pluginUpdateErrorText(status.error || status.Error);
+                return;
+            }
+            var available = status.availableVersion || status.AvailableVersion || '';
+            var changelog = status.changelog || status.Changelog || '';
+            if (status.updateAvailable || status.UpdateAvailable) {
+                statusEl.textContent = t('pluginUpdateAvailable').replace('{version}', available);
+                changelogEl.textContent = changelog;
+                installBtn.disabled = false;
+            } else {
+                statusEl.textContent = t('pluginUpdateCurrent');
+            }
+        }
+
+        function loadPluginUpdate() {
+            var statusEl = document.querySelector('#pluginUpdateStatus');
+            if (statusEl) {
+                statusEl.textContent = t('pluginUpdateChecking');
+            }
+            return ApiClient.ajax({
+                type: 'GET',
+                url: ApiClient.getUrl('FinStream/PluginUpdate'),
+                dataType: 'json'
+            }).then(function (status) {
+                renderPluginUpdate(status);
+            }).catch(function () {
+                renderPluginUpdate({ ok: false, error: 'manifest_unavailable', installedVersion: '' });
+            });
+        }
+
         FinStreamConfig.lang = readStoredLang();
         rebuildKindLabels();
         applyStaticI18n();
@@ -1169,6 +1284,7 @@
                     document.querySelector('#TvdbPin').value = config.TvdbPin || config.tvdbPin || '';
                     renderGenreMerges(config.GenreMerges || config.genreMerges || []);
                     loadTop10Status();
+                    loadPluginUpdate();
                     Dashboard.hideLoadingMsg();
                 });
             });
@@ -1197,6 +1313,43 @@
             }).catch(function () {
                 statusEl.textContent = t('statusRefreshFailed');
                 Dashboard.hideLoadingMsg();
+            });
+        });
+
+        document.querySelector('#checkPluginUpdateBtn').addEventListener('click', function () {
+            Dashboard.showLoadingMsg();
+            loadPluginUpdate().then(function () {
+                Dashboard.hideLoadingMsg();
+            });
+        });
+
+        document.querySelector('#installPluginUpdateBtn').addEventListener('click', function () {
+            var statusEl = document.querySelector('#pluginUpdateStatus');
+            var installBtn = document.querySelector('#installPluginUpdateBtn');
+            statusEl.textContent = t('pluginUpdateInstalling');
+            installBtn.disabled = true;
+            Dashboard.showLoadingMsg();
+            ApiClient.ajax({
+                type: 'POST',
+                url: ApiClient.getUrl('FinStream/PluginUpdate'),
+                dataType: 'json'
+            }).then(function (status) {
+                renderPluginUpdate(status);
+                Dashboard.hideLoadingMsg();
+            }).catch(function () {
+                statusEl.textContent = t('pluginUpdateFailed');
+                installBtn.disabled = false;
+                Dashboard.hideLoadingMsg();
+            });
+        });
+
+        document.querySelector('#restartAfterPluginUpdateBtn').addEventListener('click', function () {
+            if (!ApiClient.restartServer) {
+                document.querySelector('#pluginUpdateStatus').textContent = t('pluginUpdateRestartManual');
+                return;
+            }
+            Dashboard.confirm(t('pluginUpdateConfirmRestart'), 'FinStream').then(function () {
+                ApiClient.restartServer();
             });
         });
 

@@ -5,9 +5,9 @@
 #   plugin/repository/manifest.json             - host this folder over HTTP as a plugin repo
 $ErrorActionPreference = "Stop"
 
-$version = "1.2.3.0"
+$version = "1.2.5.0"
 $targetAbi = "10.11.11.0"
-$changelog = "1.2.3.0: Do not run full Top10/collections refresh on server startup (daily 03:00 only)."
+$changelog = "1.2.5.0: Update the plugin from Dashboard API tab using the GitHub Release channel. Series Top 10 pages tv/popular until 10 library matches."
 $guid = "a7c3e8f1-4b2d-4e9a-9c1f-8d6e5a4b3c2d"
 $dllName = "Jellyfin.Plugin.FinStream.dll"
 $zipName = "FinStream_$version.zip"
@@ -56,7 +56,9 @@ $meta = [ordered]@{
     autoUpdate  = $false
     assemblies  = @($dllName)
 }
-$meta | ConvertTo-Json -Depth 6 | Set-Content -Path $metaJson -Encoding utf8
+# Jellyfin 12 rejects UTF-8 BOM in meta.json ('0xEF' is an invalid start of a value).
+$utf8NoBom = New-Object System.Text.UTF8Encoding $false
+[System.IO.File]::WriteAllText($metaJson, ($meta | ConvertTo-Json -Depth 6), $utf8NoBom)
 
 # Zip contents must be dll + meta.json at archive root (Jellyfin extract layout).
 if (Test-Path $zipPath) {
@@ -93,7 +95,7 @@ $manifestJson = ConvertTo-Json -InputObject @($manifestPlugin) -Depth 6
 if (-not $manifestJson.TrimStart().StartsWith("[")) {
     $manifestJson = "[$manifestJson]"
 }
-Set-Content -Path $repoManifest -Value $manifestJson -Encoding utf8
+[System.IO.File]::WriteAllText($repoManifest, $manifestJson, $utf8NoBom)
 
 Write-Host "Packed drop-in: $outDir"
 Write-Host "Packed repo zip: $zipPath"

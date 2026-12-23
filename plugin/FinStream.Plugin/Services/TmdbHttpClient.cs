@@ -21,6 +21,16 @@ public sealed class TmdbHttpClient
     private const string PolishLanguage = "pl-PL";
     private const string PolandRegion = "PL";
 
+    /// <summary>
+    /// TMDB TV genres that are not scripted series (News, Reality, Soap, Talk).
+    /// </summary>
+    private static readonly HashSet<int> NonScriptedTvGenreIds = [10763, 10764, 10766, 10767];
+
+    /// <summary>
+    /// Upper bound of <c>tv/popular</c> pages scanned for Series Top 10.
+    /// </summary>
+    public const int PopularTvMaxPages = 10;
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<TmdbHttpClient> _logger;
 
@@ -67,7 +77,7 @@ public sealed class TmdbHttpClient
                 $"trending/all/day?api_key={Uri.EscapeDataString(apiKey)}&language={PolishLanguage}&page={page}",
                 requireMediaType: true,
                 cancellationToken).ConfigureAwait(false);
-            results.AddRange(pageResults);
+            results.AddRange(pageResults.Entries);
         }
 
         return results;
@@ -86,30 +96,34 @@ public sealed class TmdbHttpClient
                 requireMediaType: false,
                 defaultKind: "movie",
                 cancellationToken: cancellationToken).ConfigureAwait(false);
-            results.AddRange(pageResults);
+            results.AddRange(pageResults.Entries);
         }
 
         return results;
     }
 
     /// <summary>
-    /// Fetches popular TV for PL (pages 1–2).
+    /// One <c>tv/popular</c> page. TMDB ignores <c>region</c> on this endpoint.
+    /// Non-scripted titles (news / reality / soap / talk) are dropped from <see cref="TvPopularPage.Entries"/>.
     /// </summary>
-    public async Task<IReadOnlyList<RankedEntry>> GetPopularTvAsync(string apiKey, CancellationToken cancellationToken)
+    public async Task<TvPopularPage> GetPopularTvPageAsync(
+        string apiKey,
+        int page,
+        CancellationToken cancellationToken)
     {
-        var results = new List<RankedEntry>();
-        for (var page = 1; page <= 2; page++)
-        {
-            var pageResults = await GetPagedAsync(
-                $"tv/popular?api_key={Uri.EscapeDataString(apiKey)}&region={PolandRegion}&language={PolishLanguage}&page={page}",
-                requireMediaType: false,
-                defaultKind: "tv",
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-            results.AddRange(pageResults);
-        }
-
-        return results;
+        var parsed = await GetPagedAsync(
+            $"tv/popular?api_key={Uri.EscapeDataString(apiKey)}&language={PolishLanguage}&page={page}",
+            requireMediaType: false,
+            defaultKind: "tv",
+            cancellationToken: cancellationToken,
+            skipNonScriptedTv: true).ConfigureAwait(false);
+        return new TvPopularPage(parsed.Entries, parsed.UnfilteredCount);
     }
+
+    /// <summary>
+    /// One page of popular TV after dropping non-scripted genres.
+    /// </summary>
+    public sealed record TvPopularPage(IReadOnlyList<RankedEntry> Entries, int UnfilteredCount);
 
     /// <summary>
     /// Fetches movie recommendations + similar and merges them (deduped).
@@ -132,7 +146,7 @@ public sealed class TmdbHttpClient
 
         var seen = new HashSet<int>();
         var merged = new List<RankedEntry>();
-        foreach (var entry in recommendations.Concat(similar))
+        foreach (var entry in recommendations.Entries.Concat(similar.Entries))
         {
             if (seen.Add(entry.Id))
             {
@@ -391,11 +405,12 @@ public sealed class TmdbHttpClient
     /// </summary>
     public readonly record struct GenreEntry(int Id, string Name);
 
-    private async Task<IReadOnlyList<RankedEntry>> GetPagedAsync(
+    private async Task<PagedParseResult> GetPagedAsync(
         string relativeUrl,
         bool requireMediaType,
         CancellationToken cancellationToken,
-        string? defaultKind = null)
+        string? defaultKind = null,
+        bool skipNonScriptedTv = false)
     {
         return await ExternalApiGate.RunAsync(
                 async ct =>
@@ -426,7 +441,7 @@ public sealed class TmdbHttpClient
                         .ConfigureAwait(false);
                     if (payload?.Results is null)
                     {
-                        return (IReadOnlyList<RankedEntry>)Array.Empty<RankedEntry>();
+                        return new PagedParseResult(Array.Empty<RankedEntry>(), 0);
                     }
 
                     var list = new List<RankedEntry>(payload.Results.Count);
@@ -448,14 +463,39 @@ public sealed class TmdbHttpClient
                             continue;
                         }
 
+                        if (skipNonScriptedTv && kind == "tv" && HasNonScriptedTvGenre(result.GenreIds))
+                        {
+                            continue;
+                        }
+
                         list.Add(new RankedEntry(result.Id, kind));
                     }
 
-                    return (IReadOnlyList<RankedEntry>)list;
+                    return new PagedParseResult(list, payload.Results.Count);
                 },
                 cancellationToken)
             .ConfigureAwait(false);
     }
+
+    private static bool HasNonScriptedTvGenre(List<int>? genreIds)
+    {
+        if (genreIds is null || genreIds.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var genreId in genreIds)
+        {
+            if (NonScriptedTvGenreIds.Contains(genreId))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private readonly record struct PagedParseResult(IReadOnlyList<RankedEntry> Entries, int UnfilteredCount);
 
     private sealed class TmdbPagedResponse
     {
@@ -470,6 +510,9 @@ public sealed class TmdbHttpClient
 
         [JsonPropertyName("media_type")]
         public string? MediaType { get; set; }
+
+        [JsonPropertyName("genre_ids")]
+        public List<int>? GenreIds { get; set; }
     }
 
     private sealed class TmdbMovieDetails

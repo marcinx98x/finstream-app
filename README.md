@@ -237,8 +237,9 @@ Phone, TV, and the Windows desktop app check for newer builds via Settings → *
 To publish an update:
 
 1. Run `.\scripts\build-release.ps1` — outputs APKs, MSI, plugin zip, and `latest.json` under `dist\release\`.
-2. Create a GitHub Release and upload at least `FinStream-TV-*.apk`, `FinStream-Mobile-*.apk`, `FinStream-PC-*.msi`, and `latest.json` (asset names must match the URLs inside `latest.json`).
+2. Create a GitHub Release and upload `FinStream-TV-*.apk`, `FinStream-Mobile-*.apk`, `FinStream-PC-*.msi`, `FinStream-Plugin-*.zip`, and `latest.json` (asset names must match the URLs inside `latest.json`). `latest.json` includes a `plugin` channel (`version`, `zipUrl`, `checksum`, `changelog`).
 3. On the device, open Settings → Update → **Update** to download and install. Android must allow installs from this app (unknown sources). APK updates must be signed with the same key as the installed build. On PC, **Update** downloads the MSI, starts `msiexec`, and closes FinStream so Windows can replace the install (UAC prompt).
+4. After the first plugin build that includes the updater is installed, open Dashboard → Plugins → FinStream → **API** → **Check for update** / **Update**, then restart Jellyfin.
 
 #### TV — tab loading
 
@@ -302,7 +303,7 @@ The packaged MSI bundles VLC 3.0.21 (VLCJ 4.8.3). Running from source (`:desktop
 
 ## Jellyfin plugin (`plugin/`)
 
-Required **FinStream** server plugin (C#, `net9.0`, Jellyfin 10.11.11, current version **1.2.0.0**). It provides:
+Required **FinStream** server plugin (C#, `net9.0`, Jellyfin 10.11.11, current version **1.2.5.0**). It provides:
 
 - one Home / Movies / Series row layout for all clients (`GET /FinStream/BrowseConfig` — layout only, no API keys),
 - a genre catalog built from the genres in your Jellyfin library (`GET /FinStream/Genres`): the same genre in different languages or spellings (Comedy / Komedie / Comedia / Комедия, Crime / Kryminały) is grouped by TMDB genre ID and a built-in variants table, with movie and series counts. The genre picker shows one entry per genre and only genres that actually have titles, so a row never ends up empty. Unrecognized genres can be merged by hand on the **Genres** tab,
@@ -323,12 +324,12 @@ powershell -ExecutionPolicy Bypass -File plugin\pack.ps1
 
 The script builds Release and produces:
 
-- `plugin/FinStream/` — `Jellyfin.Plugin.FinStream.dll` + `meta.json` (the folder to copy to the server),
+- `plugin/FinStream/` — `Jellyfin.Plugin.FinStream.dll` + `meta.json` (first install or recovery only),
 - `plugin/repository/FinStream_<version>.zip` + `manifest.json` (optional catalog repository; replace `YOUR_HOST` in `manifest.json`).
 
 New version: bump `<Version>` in `plugin/FinStream.Plugin/FinStream.Plugin.csproj` and `$version` / `$changelog` in `plugin/pack.ps1` (and `plugin/build.yaml`).
 
-Installation: stop Jellyfin, remove old `plugins/FinStream*`, copy the whole `plugin/FinStream/` folder into the plugins directory and restart the server:
+**First install** (or recovery after `Malfunctioned`): stop Jellyfin, remove old `plugins/FinStream*`, copy the whole `plugin/FinStream/` folder into the plugins directory and restart the server:
 
 | Platform | Path |
 |---|---|
@@ -336,7 +337,9 @@ Installation: stop Jellyfin, remove old `plugins/FinStream*`, copy the whole `pl
 | Docker | `/config/plugins/FinStream/` |
 | Windows | `%ProgramData%\Jellyfin\Server\plugins\FinStream\` |
 
-Then in Dashboard → Plugins → FinStream paste the TMDB key (optionally TheTVDB + PIN), click **Save** and then **Refresh Top 10 and Collections Now**. Full guide and troubleshooting (in Polish): [docs/server-config.md](docs/server-config.md).
+Then in Dashboard → Plugins → FinStream paste the TMDB key (optionally TheTVDB + PIN), click **Save** and then **Refresh Top 10 and Collections Now**.
+
+**Later updates:** do not copy the folder again. Publish a GitHub Release that includes `FinStream-Plugin-*.zip` and the `plugin` channel in `latest.json`, then open Dashboard → Plugins → FinStream → **API** → **Check for update** / **Update** and restart Jellyfin. Full guide and troubleshooting (in Polish): [docs/server-config.md](docs/server-config.md).
 
 ## Architecture
 

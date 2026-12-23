@@ -1,4 +1,4 @@
-﻿[
+[
     {
         "guid":  "a7c3e8f1-4b2d-4e9a-9c1f-8d6e5a4b3c2d",
         "name":  "FinStream",
@@ -8,12 +8,12 @@
         "category":  "General",
         "versions":  [
                          {
-                             "version":  "1.2.3.0",
-                             "changelog":  "1.2.3.0: Do not run full Top10/collections refresh on server startup (daily 03:00 only).",
+                             "version":  "1.2.5.0",
+                             "changelog":  "1.2.5.0: Update the plugin from Dashboard API tab using the GitHub Release channel. Series Top 10 pages tv/popular until 10 library matches.",
                              "targetAbi":  "10.11.11.0",
-                             "sourceUrl":  "https://YOUR_HOST/finstream-plugin-repo/FinStream_1.2.3.0.zip",
-                             "checksum":  "030bd865594db3518351aa1fdc525e3e",
-                             "timestamp":  "2026-11-25T23:09:30Z"
+                             "sourceUrl":  "https://YOUR_HOST/finstream-plugin-repo/FinStream_1.2.5.0.zip",
+                             "checksum":  "1a09693bc103259184448f0fc05ace80",
+                             "timestamp":  "2026-12-23T10:02:30Z"
                          }
                      ]
     }

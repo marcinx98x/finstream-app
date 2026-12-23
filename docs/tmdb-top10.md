@@ -8,29 +8,31 @@ Rzędy **Top 10** (Home / Filmy / Seriale) korzystają z rankingu TMDB dla regio
 |-------|-------------|
 | Home | `trending/all/day` (język `pl-PL`) — mix filmów i seriali |
 | Filmy | `movie/popular` z `region=PL` |
-| Seriale | `tv/popular` z `region=PL` |
+| Seriale | `tv/popular` (język `pl-PL`), kolejne strony aż do 10 trafień w bibliotece (maks. 10 stron). Pomijane są news / reality / talk / soap (`genre_ids` 10763, 10764, 10767, 10766). TMDB ignoruje `region` na `tv/popular`. |
 
 To nie jest oficjalny ranking serwisu streamingowego — to przybliżenie popularności z TMDB dla Polski.
 
-## Deploy wtyczki (Docker) — obowiązkowe
+## Deploy wtyczki — obowiązkowe
 
-Bez skopiowania świeżego DLL aplikacja **nie** dostanie prawdziwego Top 10 z TMDB.
+Bez aktualnej wtyczki aplikacja **nie** dostanie prawdziwego Top 10 z TMDB.
 
-1. **Zatrzymaj** Jellyfin całkowicie.
-2. Usuń **całe** foldery `FinStream*` w katalogu pluginów (**tam gdzie działało 1.0.0**). Nie nadpisuj samego DLL na starym `meta.json`.
-3. Skopiuj [`plugin/FinStream/`](../plugin/FinStream/) (`Jellyfin.Plugin.FinStream.dll` + `meta.json`, aktualnie wersja **1.1.24.0**).
-4. Sprawdź `meta.json`: `"status": "Active"`, `"version": "1.1.24.0"`.
-5. Uruchom Jellyfin.
-6. Dashboard → Plugins → FinStream → **API** — klucz TMDB (opcjonalnie TheTVDB + PIN) → **Save** → **Refresh Top 10 and Collections Now**.
-7. Dashboard → Scheduled Tasks → **Refresh FinStream Top 10** (startup + daily 03:00); możesz też **Run Now**.
-8. Sprawdź: `GET /FinStream/Top10?scope=home` → niepuste `itemIds`.
-9. W logach: `FinStream TMDB fetched` / `FinStream Top10 refreshed` / ostrzeżeń `matched 0 items`.
+Od **1.2.5.0** zwykły update robi się przyciskiem, bez kopiowania folderu:
+
+1. Opublikuj GitHub Release z `FinStream-Plugin-*.zip` i `latest.json` (kanał `plugin`).
+2. Dashboard → Plugins → FinStream → **API** → **Sprawdź aktualizację** → **Aktualizuj**.
+3. Zrestartuj Jellyfin.
+4. **API** — klucz TMDB (opcjonalnie TheTVDB + PIN) → **Save** → **Refresh Top 10 and Collections Now**.
+5. Dashboard → Scheduled Tasks → **Refresh FinStream Top 10** (startup + daily 03:00); możesz też **Run Now**.
+6. Sprawdź: `GET /FinStream/Top10?scope=home` oraz `scope=series` → niepuste `itemIds` (Seriale: co najmniej 3, inaczej klient ukrywa rząd).
+7. W logach: `FinStream TMDB fetched` / `FinStream Top10 refreshed` / ostrzeżeń `matched 0 items`.
+
+Folder [`plugin/FinStream/`](../plugin/FinStream/) kopiujesz tylko przy pierwszej instalacji albo gdy wtyczka ma status `Malfunctioned`: zatrzymaj Jellyfin, usuń `FinStream*`, wgraj DLL + `meta.json` (`"status": "Active"`, wersja **1.2.5.0**), uruchom serwer.
 
 ## Gdy wtyczka znika / brak ustawień
 
 **Przyczyna:** nieudany load → Jellyfin zapisuje `Malfunctioned`/`NotSupported` w `meta.json` → przy kolejnym restarcie **kasuje folder**. To nie jest zła ścieżka Dockera (1.0.0 działało w tym samym miejscu).
 
-1. Stop → usuń `FinStream*` → wgraj aktualny build (**1.1.24.0**) z Active → start.
+1. Stop → usuń `FinStream*` → wgraj aktualny build (**1.2.5.0**) z Active → start.
 2. Po pierwszym starcie sprawdź `meta.json`; jeśli nie Active — logi `Failed to load assembly` / `Disabling plugin`.
 3. Harmonogram Top 10 jest włączony (**bez** `IPluginServiceRegistrator`) — po dwóch restartach `meta.json` musi zostać `Active`.
 4. Top 10 = wyłącznie TMDB trending/popular z wtyczki. Klient **nie** podstawia już `CommunityRating` (to był powód, że Top 10 wyglądał jak Najwyżej oceniane).

@@ -131,7 +131,12 @@ Copy-Item $tvApk.FullName (Join-Path $releaseDir $tvApkName)
 Copy-Item $mobileApk.FullName (Join-Path $releaseDir $mobileApkName)
 $pcMsiName = "FinStream-PC-$pcVersion.msi"
 Copy-Item $msi.FullName (Join-Path $releaseDir $pcMsiName)
-Copy-Item $pluginZip.FullName (Join-Path $releaseDir "FinStream-Plugin-$pluginVersion.zip")
+$pluginReleaseName = "FinStream-Plugin-$pluginVersion.zip"
+$pluginReleasePath = Join-Path $releaseDir $pluginReleaseName
+Copy-Item $pluginZip.FullName $pluginReleasePath
+$pluginChecksum = (Get-FileHash -Path $pluginReleasePath -Algorithm MD5).Hash.ToLowerInvariant()
+$pluginChangelog = [regex]::Match((Get-Content "plugin\pack.ps1" -Raw), '\$changelog = "([^"]*)"').Groups[1].Value
+$pluginChangelogJson = $pluginChangelog.Replace('\', '\\').Replace('"', '\"')
 
 $latestJson = @"
 {
@@ -151,6 +156,12 @@ $latestJson = @"
     "versionName": "$pcVersion",
     "msiUrl": "$releaseDownloadBase/$pcMsiName",
     "changelog": ""
+  },
+  "plugin": {
+    "version": "$pluginVersion",
+    "zipUrl": "$releaseDownloadBase/$pluginReleaseName",
+    "checksum": "$pluginChecksum",
+    "changelog": "$pluginChangelogJson"
   }
 }
 "@
@@ -162,4 +173,4 @@ $latestJson = @"
 Write-Host ""
 Write-Host "Release artifacts:" -ForegroundColor Green
 Get-ChildItem $releaseDir | ForEach-Object { "  {0}  ({1:N1} MB)" -f $_.Name, ($_.Length / 1MB) }
-Write-Host "Upload APKs, MSI, and latest.json to a GitHub Release so in-app updates can find them." -ForegroundColor DarkGray
+Write-Host "Upload APKs, MSI, plugin zip, and latest.json to a GitHub Release so in-app and plugin updates can find them." -ForegroundColor DarkGray

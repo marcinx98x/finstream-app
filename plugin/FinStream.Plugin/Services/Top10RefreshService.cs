@@ -102,11 +102,16 @@ public sealed class Top10RefreshService
             IReadOnlyList<TmdbHttpClient.RankedEntry> trending;
             IReadOnlyList<TmdbHttpClient.RankedEntry> popularMovies;
             IReadOnlyList<TmdbHttpClient.RankedEntry> popularTv;
+            IReadOnlyList<Guid> seriesIds;
             try
             {
                 trending = await _tmdb.GetTrendingAllDayAsync(apiKey, cancellationToken).ConfigureAwait(false);
                 popularMovies = await _tmdb.GetPopularMoviesAsync(apiKey, cancellationToken).ConfigureAwait(false);
-                popularTv = await _tmdb.GetPopularTvAsync(apiKey, cancellationToken).ConfigureAwait(false);
+                (popularTv, seriesIds) = await MatchPopularTvUntilLimitAsync(
+                        apiKey,
+                        seriesIndex,
+                        cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -129,7 +134,6 @@ public sealed class Top10RefreshService
             _cache.Set(Top10CacheStore.Top10Scope.Movies, movieIds, now, persistImmediately: false);
             WarnIfEmpty("movies", popularMovies.Count, movieIndex.Count, movieIds.Count);
 
-            var seriesIds = LibraryTmdbMatcher.MatchRanked(popularTv, seriesIndex, Top10Limit);
             _cache.Set(Top10CacheStore.Top10Scope.Series, seriesIds, now, persistImmediately: false);
             WarnIfEmpty("series", popularTv.Count, seriesIndex.Count, seriesIds.Count);
 
@@ -734,6 +738,36 @@ public sealed class Top10RefreshService
         {
             flights.TryRemove(new KeyValuePair<Guid, Task<T>>(itemId, task));
         }
+    }
+
+    /// <summary>
+    /// Walks <c>tv/popular</c> until Series Top 10 has <see cref="Top10Limit"/> library matches
+    /// or <see cref="TmdbHttpClient.PopularTvMaxPages"/> is reached.
+    /// </summary>
+    private async Task<(IReadOnlyList<TmdbHttpClient.RankedEntry> Ranked, IReadOnlyList<Guid> Matched)> MatchPopularTvUntilLimitAsync(
+        string apiKey,
+        IReadOnlyDictionary<string, Guid> seriesIndex,
+        CancellationToken cancellationToken)
+    {
+        var ranked = new List<TmdbHttpClient.RankedEntry>();
+        IReadOnlyList<Guid> matched = Array.Empty<Guid>();
+        for (var page = 1; page <= TmdbHttpClient.PopularTvMaxPages; page++)
+        {
+            var tvPage = await _tmdb.GetPopularTvPageAsync(apiKey, page, cancellationToken).ConfigureAwait(false);
+            if (tvPage.UnfilteredCount == 0)
+            {
+                break;
+            }
+
+            ranked.AddRange(tvPage.Entries);
+            matched = LibraryTmdbMatcher.MatchRanked(ranked, seriesIndex, Top10Limit);
+            if (matched.Count >= Top10Limit)
+            {
+                break;
+            }
+        }
+
+        return (ranked, matched);
     }
 
     private static IReadOnlyDictionary<string, Guid> FilterIndex(

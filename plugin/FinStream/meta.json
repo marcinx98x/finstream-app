@@ -1,14 +1,14 @@
-﻿{
+{
     "category":  "General",
-    "changelog":  "1.2.3.0: Do not run full Top10/collections refresh on server startup (daily 03:00 only).",
+    "changelog":  "1.2.5.0: Update the plugin from Dashboard API tab using the GitHub Release channel. Series Top 10 pages tv/popular until 10 library matches.",
     "description":  "Admin-only browse layout and server-side TMDB Top 10 for FinStream clients.",
     "guid":  "a7c3e8f1-4b2d-4e9a-9c1f-8d6e5a4b3c2d",
     "name":  "FinStream",
     "overview":  "Server-side browse layout and Top 10 for FinStream",
     "owner":  "finstream",
     "targetAbi":  "10.11.11.0",
-    "timestamp":  "2026-11-25T23:09:30.4287383Z",
-    "version":  "1.2.3.0",
+    "timestamp":  "2026-12-23T10:02:29.9552380Z",
+    "version":  "1.2.5.0",
     "status":  "Active",
     "autoUpdate":  false,
     "assemblies":  [

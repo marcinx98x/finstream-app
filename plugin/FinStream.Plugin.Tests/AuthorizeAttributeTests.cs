@@ -35,6 +35,8 @@ public sealed class AuthorizeAttributeTests
     [Theory]
     [InlineData(nameof(FinStreamController.RefreshTop10))]
     [InlineData(nameof(FinStreamController.Top10Status))]
+    [InlineData(nameof(FinStreamController.PluginUpdate))]
+    [InlineData(nameof(FinStreamController.InstallPluginUpdate))]
     public void AdminEndpoints_RequireElevationPolicy(string methodName)
     {
         var method = typeof(FinStreamController).GetMethod(methodName);

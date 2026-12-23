@@ -1,7 +1,7 @@
 ---
 name: "FinStream"
 guid: "a7c3e8f1-4b2d-4e9a-9c1f-8d6e5a4b3c2d"
-version: "1.2.1.0"
+version: "1.2.5.0"
 targetAbi: "10.11.11.0"
 framework: "net9.0"
 overview: "Server-side browse layout and Top 10 for FinStream clients"
@@ -14,4 +14,4 @@ owner: "finstream"
 artifacts:
   - "Jellyfin.Plugin.FinStream.dll"
 changelog: >
-  1.2.1.0: Browse category rows are no longer duplicated after a server restart.
+  1.2.5.0: Update the plugin from Dashboard API tab using the GitHub Release channel. Series Top 10 pages tv/popular until 10 library matches.
