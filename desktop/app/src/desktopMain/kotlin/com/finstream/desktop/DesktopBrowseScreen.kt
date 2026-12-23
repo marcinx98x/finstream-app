@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -90,6 +91,9 @@ fun DesktopBrowseScreen(
     val state by controller.uiState.collectAsState()
     val appLanguage by Strings.languageFlow.collectAsState()
     val hoverController = remember(section) { DesktopHoverController() }
+    val rowScroll = remember(section) { DesktopRowScrollRegistry() }
+    val browseScrollState = rememberScrollState()
+    val myListGridState = rememberLazyGridState()
     var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
     var overlayWidthPx by remember { mutableStateOf(0f) }
     var overlayHeightPx by remember { mutableStateOf(0f) }
@@ -142,6 +146,7 @@ fun DesktopBrowseScreen(
                         .orEmpty()
                         .ifEmpty { data.rows.flatMap { it.items }.distinctBy { it.id } }
                     DesktopMyListGrid(
+                        gridState = myListGridState,
                         items = listItems.map { item ->
                             PosterItem(
                                 id = item.id,
@@ -165,7 +170,7 @@ fun DesktopBrowseScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(browseScrollState),
                 ) {
                     if (section == BrowseSection.Home) {
                         Spacer(Modifier.height(12.dp))
@@ -216,6 +221,7 @@ fun DesktopBrowseScreen(
                                 },
                                 hoverKeyPrefix = row.id,
                                 hoverItem = { poster -> row.items.firstOrNull { it.id == poster.id } },
+                                rowScroll = rowScroll,
                                 modifier = Modifier.padding(top = 28.dp),
                             )
                         } else {
@@ -248,6 +254,7 @@ fun DesktopBrowseScreen(
                                 hoverKeyPrefix = row.id,
                                 hoverItem = { poster -> row.items.firstOrNull { it.id == poster.id } },
                                 continueWatching = isContinueWatching,
+                                rowScroll = rowScroll,
                                 modifier = Modifier.padding(top = 28.dp),
                             )
                         }
@@ -267,6 +274,17 @@ fun DesktopBrowseScreen(
                     latestItem = { target -> mediaById[target.item.id] ?: target.item },
                     libraryRepository = libraryRepository,
                     hoverEnabled = hoverEnabled,
+                    onBrowseWheel = { deltaPx ->
+                        if (myListGrid) {
+                            myListGridState.dispatchRawDelta(deltaPx)
+                        } else {
+                            browseScrollState.dispatchRawDelta(deltaPx)
+                        }
+                    },
+                    onRowDrag = { hoverKey, deltaPx ->
+                        val rowId = hoverKey.substringBeforeLast(':')
+                        rowScroll.dragBy(rowId, deltaPx)
+                    },
                     onPlay = { item ->
                         hoverController.dismiss()
                         onPlayClick(item.id, item.resumePlaybackTicks())
@@ -299,6 +317,7 @@ private fun DesktopMyListGrid(
     mediaById: Map<String, MediaItem>,
     onItemClick: (String) -> Unit,
     onPlayClick: (String) -> Unit,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
 ) {
     Column(Modifier.fillMaxSize()) {
         Text(
@@ -320,6 +339,7 @@ private fun DesktopMyListGrid(
             }
         } else {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = DesktopPosterWideWidth),
                 contentPadding = PaddingValues(
                     horizontal = DesktopBrowseInset,

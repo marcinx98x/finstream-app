@@ -15,6 +15,8 @@ import com.sun.jna.NativeLibrary
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.event.MouseMotionListener
+import java.awt.event.MouseWheelEvent
+import java.awt.event.MouseWheelListener
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -243,12 +245,20 @@ fun DesktopEmbeddedVideoPlayer(
     /** Fired on AWT click over the video surface when the transparent overlay does not receive it. */
     onVideoClick: (clickCount: Int) -> Unit = {},
     onMouseExit: () -> Unit = {},
+    onMouseWheel: ((Float) -> Unit)? = null,
+    onMousePress: ((MouseEvent) -> Unit)? = null,
+    onMouseDragScreen: ((MouseEvent) -> Unit)? = null,
+    onMouseRelease: ((MouseEvent) -> Unit)? = null,
     surfaceEpoch: Int = 0,
 ) {
     val vlcAvailable = remember { discoverPlaybackVlc() }
     val onMouseActivityState = rememberUpdatedState(onMouseActivity)
     val onVideoClickState = rememberUpdatedState(onVideoClick)
     val onMouseExitState = rememberUpdatedState(onMouseExit)
+    val onMouseWheelState = rememberUpdatedState(onMouseWheel)
+    val onMousePressState = rememberUpdatedState(onMousePress)
+    val onMouseDragScreenState = rememberUpdatedState(onMouseDragScreen)
+    val onMouseReleaseState = rememberUpdatedState(onMouseRelease)
 
     if (!vlcAvailable) {
         LaunchedEffect(streamUrl) {
@@ -332,8 +342,17 @@ fun DesktopEmbeddedVideoPlayer(
                         onMouseActivityState.value()
                     }
 
+                    override fun mousePressed(e: MouseEvent) {
+                        onMousePressState.value?.invoke(e)
+                    }
+
                     override fun mouseDragged(e: MouseEvent) {
                         onMouseActivityState.value()
+                        onMouseDragScreenState.value?.invoke(e)
+                    }
+
+                    override fun mouseReleased(e: MouseEvent) {
+                        onMouseReleaseState.value?.invoke(e)
                     }
 
                     override fun mouseEntered(e: MouseEvent) {
@@ -346,6 +365,7 @@ fun DesktopEmbeddedVideoPlayer(
 
                     override fun mouseClicked(e: MouseEvent) {
                         onVideoClickState.value(e.clickCount)
+                        e.consume()
                     }
                 }
                 val surface = component.videoSurfaceComponent()
@@ -353,6 +373,18 @@ fun DesktopEmbeddedVideoPlayer(
                 surface.addMouseMotionListener(mouseBridge)
                 component.addMouseListener(mouseBridge)
                 component.addMouseMotionListener(mouseBridge)
+                if (onMouseWheelState.value != null) {
+                    val wheelBridge = MouseWheelListener { event: MouseWheelEvent ->
+                        val unit = if (event.scrollType == MouseWheelEvent.WHEEL_BLOCK_SCROLL) 320f else 64f
+                        val deltaPx = event.preciseWheelRotation.toFloat() * unit
+                        if (deltaPx != 0f) {
+                            onMouseWheelState.value?.invoke(deltaPx)
+                            event.consume()
+                        }
+                    }
+                    surface.addMouseWheelListener(wheelBridge)
+                    component.addMouseWheelListener(wheelBridge)
+                }
             }
 
             controller.attach(player, startPositionMs, onTracksChanged)

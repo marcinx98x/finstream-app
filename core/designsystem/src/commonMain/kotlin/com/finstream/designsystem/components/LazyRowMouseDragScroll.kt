@@ -11,15 +11,24 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
+ * Optional desktop signal that the current row gesture passed the drag threshold.
+ * Left unset by callers that should keep the previous click behavior.
+ */
+class LazyRowMouseDragSession {
+    var draggedPastThreshold: Boolean = false
+}
+
+/**
  * Horizontal drag-to-scroll for desktop mouse on [LazyRow].
  * Starts scrolling only after [dragThresholdPx] so tile clicks still work.
  */
 fun Modifier.lazyRowMouseDragScroll(
     listState: LazyListState,
     dragThresholdPx: Float = 10f,
+    dragSession: LazyRowMouseDragSession? = null,
 ): Modifier = composed {
     val scope = rememberCoroutineScope()
-    pointerInput(listState) {
+    pointerInput(listState, dragSession) {
         var dragging = false
         var accumulated = Offset.Zero
         detectDragGestures(
@@ -39,6 +48,7 @@ fun Modifier.lazyRowMouseDragScroll(
                 accumulated += dragAmount
                 if (!dragging && abs(accumulated.x) > dragThresholdPx) {
                     dragging = true
+                    dragSession?.draggedPastThreshold = true
                 }
                 if (dragging && abs(dragAmount.x) > 0f) {
                     change.consume()

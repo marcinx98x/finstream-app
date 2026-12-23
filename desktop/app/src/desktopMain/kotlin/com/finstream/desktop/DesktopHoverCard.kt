@@ -54,12 +54,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindow
 import coil3.compose.AsyncImage
+import java.awt.Component
+import java.awt.Container
 import java.awt.Dialog
 import java.awt.MouseInfo
 import java.awt.Rectangle
 import java.awt.Window
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import java.awt.event.MouseWheelEvent
+import java.awt.event.MouseWheelListener
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
@@ -80,6 +88,7 @@ import com.finstream.shared.repository.PlaybackRepository
 import com.finstream.shared.repository.TrailerRepository
 import kotlinx.coroutines.delay
 import org.koin.java.KoinJavaComponent.getKoin
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal val LocalDesktopHover = staticCompositionLocalOf<DesktopHoverController?> { null }
@@ -205,12 +214,27 @@ internal fun DesktopHoverCardLayer(
     latestItem: (DesktopHoverTarget) -> MediaItem,
     libraryRepository: LibraryRepository,
     hoverEnabled: Boolean,
+    onBrowseWheel: (Float) -> Unit,
+    onRowDrag: (String, Float) -> Unit,
     onPlay: (MediaItem) -> Unit,
     onInfo: (MediaItem) -> Unit,
     onToggleFavorite: (MediaItem) -> Unit,
 ) {
+    val onBrowseWheelState = rememberUpdatedState(onBrowseWheel)
+    val onRowDragState = rememberUpdatedState(onRowDrag)
+    var dragHoldTarget by remember { mutableStateOf<DesktopHoverTarget?>(null) }
+    var previewHiddenForDrag by remember { mutableStateOf(false) }
+    var dragClickPending by remember { mutableStateOf(false) }
+    val dragConsumedClick = remember { AtomicBoolean(false) }
+    val rowDragSession = remember { HoverRowDragSession() }
     LaunchedEffect(hoverEnabled) {
-        if (!hoverEnabled) controller.dismiss()
+        if (!hoverEnabled) {
+            controller.dismiss()
+            dragHoldTarget = null
+            previewHiddenForDrag = false
+            dragClickPending = false
+            rowDragSession.reset()
+        }
     }
     LaunchedEffect(controller.pending?.key, controller.visible?.key, hoverEnabled) {
         if (!hoverEnabled) return@LaunchedEffect
@@ -223,8 +247,15 @@ internal fun DesktopHoverCardLayer(
         controller.hideIfIdle()
     }
 
-    val target = controller.visible ?: return
+    val target = controller.visible ?: dragHoldTarget ?: return
     if (!hoverEnabled) return
+    LaunchedEffect(dragClickPending) {
+        if (!dragClickPending) return@LaunchedEffect
+        delay(120)
+        dragHoldTarget = null
+        previewHiddenForDrag = false
+        dragClickPending = false
+    }
     val browseItem = latestItem(target)
     var enrichedItem by remember(browseItem.id) { mutableStateOf(browseItem) }
     var favoriteOverride by remember(browseItem.id) { mutableStateOf<Boolean?>(null) }
@@ -343,6 +374,92 @@ internal fun DesktopHoverCardLayer(
     val videoWindowRaised = remember(item.id) { AtomicBoolean(false) }
     val videoDialog = remember(item.id) { AtomicReference<ComposeDialog?>(null) }
     var videoSurfaceEpoch by remember(item.id) { mutableIntStateOf(0) }
+    fun handleHoverWheel(deltaPx: Float) {
+        if (deltaPx == 0f) return
+        controller.dismiss()
+        onBrowseWheelState.value(deltaPx)
+    }
+    fun hoverClickBlocked(): Boolean = dragConsumedClick.get() || rowDragSession.dragging
+    fun handleHoverPress(event: MouseEvent) {
+        if (event.button != MouseEvent.BUTTON1) return
+        if (rowDragSession.sameEvent(event)) return
+        rowDragSession.markEvent(event)
+        dragConsumedClick.set(false)
+        rowDragSession.pressed = true
+        rowDragSession.dragging = false
+        rowDragSession.lastScreenX = event.xOnScreen
+        rowDragSession.accumulatedX = 0f
+        rowDragSession.hoverKey = target.key
+    }
+    fun handleHoverDrag(event: MouseEvent) {
+        if (!rowDragSession.pressed) return
+        if (rowDragSession.sameEvent(event)) return
+        rowDragSession.markEvent(event)
+        val screenX = event.xOnScreen
+        val dx = screenX - rowDragSession.lastScreenX
+        rowDragSession.lastScreenX = screenX
+        rowDragSession.accumulatedX += dx
+        if (!rowDragSession.dragging && abs(rowDragSession.accumulatedX) >= 10f) {
+            rowDragSession.dragging = true
+            dragConsumedClick.set(true)
+            dragHoldTarget = controller.visible ?: dragHoldTarget ?: target
+            previewHiddenForDrag = true
+            controller.dismiss()
+        }
+        val hoverKey = rowDragSession.hoverKey
+        if (rowDragSession.dragging && dx != 0 && hoverKey != null) {
+            onRowDragState.value(hoverKey, -dx.toFloat())
+        }
+    }
+    fun handleHoverRelease(event: MouseEvent) {
+        if (event.button != MouseEvent.BUTTON1) return
+        if (!rowDragSession.pressed && !previewHiddenForDrag) return
+        if (rowDragSession.sameEvent(event)) return
+        rowDragSession.markEvent(event)
+        val dragged = rowDragSession.dragging
+        rowDragSession.pressed = false
+        rowDragSession.dragging = false
+        rowDragSession.accumulatedX = 0f
+        if (dragged) {
+            dragConsumedClick.set(true)
+            dragClickPending = true
+        }
+    }
+    fun handleHoverClickAfterDrag() {
+        if (!dragConsumedClick.get() && !dragClickPending) return
+        dragConsumedClick.set(true)
+        dragHoldTarget = null
+        previewHiddenForDrag = false
+        dragClickPending = false
+    }
+    val hoverDragListener = remember(item.id) {
+        object : MouseAdapter() {
+            override fun mousePressed(e: MouseEvent) {
+                handleHoverPress(e)
+            }
+
+            override fun mouseDragged(e: MouseEvent) {
+                handleHoverDrag(e)
+            }
+
+            override fun mouseReleased(e: MouseEvent) {
+                handleHoverRelease(e)
+            }
+
+            override fun mouseClicked(e: MouseEvent) {
+                handleHoverClickAfterDrag()
+            }
+        }
+    }
+    val hoverWheelListener = remember(item.id) {
+        MouseWheelListener { event ->
+            val deltaPx = hoverWheelDeltaPx(event)
+            if (deltaPx != 0f) {
+                handleHoverWheel(deltaPx)
+                event.consume()
+            }
+        }
+    }
     fun wakeTrailerSurface() {
         videoSurfaceEpoch++
         val dialog = videoDialog.get() ?: return
@@ -380,6 +497,9 @@ internal fun DesktopHoverCardLayer(
         },
         dispose = ComposeDialog::dispose,
         update = { dialog ->
+            attachHoverWheelForwarding(dialog, hoverWheelListener)
+            attachHoverDragForwarding(dialog, hoverDragListener)
+            applyHoverPreviewDragVisibility(dialog, previewHiddenForDrag)
             @Suppress("UNUSED_EXPRESSION")
             boundsEpoch
             runCatching {
@@ -413,14 +533,18 @@ internal fun DesktopHoverCardLayer(
                 trailerShowing = showTrailer,
                 muted = muted,
                 onToggleMute = {
-                    muted = !muted
-                    wakeTrailerSurface()
+                    if (!hoverClickBlocked()) {
+                        muted = !muted
+                        wakeTrailerSurface()
+                    }
                 },
-                onPlay = { onPlay(item) },
-                onInfo = { onInfo(item) },
+                onPlay = { if (!hoverClickBlocked()) onPlay(item) },
+                onInfo = { if (!hoverClickBlocked()) onInfo(item) },
                 onToggleFavorite = {
-                    favoriteOverride = !item.isFavorite
-                    onToggleFavorite(item)
+                    if (!hoverClickBlocked()) {
+                        favoriteOverride = !item.isFavorite
+                        onToggleFavorite(item)
+                    }
                 },
                 onImagePlaced = { x, y, w, h ->
                     if (imageOffsetX != x) imageOffsetX = x
@@ -452,6 +576,8 @@ internal fun DesktopHoverCardLayer(
             dispose = ComposeDialog::dispose,
             update = { dialog ->
                 videoDialog.set(dialog)
+                attachHoverWheelForwarding(dialog, hoverWheelListener)
+                applyHoverPreviewDragVisibility(dialog, previewHiddenForDrag)
                 @Suppress("UNUSED_EXPRESSION")
                 boundsEpoch
                 @Suppress("UNUSED_EXPRESSION")
@@ -488,7 +614,17 @@ internal fun DesktopHoverCardLayer(
                 onPlaybackError = { _, _ -> trailerFailed = true },
                 onMouseActivity = { controller.cardEntered() },
                 onMouseExit = { controller.cardExited() },
-                onVideoClick = { onInfo(item) },
+                onVideoClick = {
+                    if (hoverClickBlocked()) {
+                        handleHoverClickAfterDrag()
+                    } else {
+                        onInfo(item)
+                    }
+                },
+                onMouseWheel = ::handleHoverWheel,
+                onMousePress = ::handleHoverPress,
+                onMouseDragScreen = ::handleHoverDrag,
+                onMouseRelease = ::handleHoverRelease,
             )
         }
     }
@@ -712,6 +848,86 @@ private fun HoverCircleButton(
         contentAlignment = Alignment.Center,
     ) {
         content()
+    }
+}
+
+private fun hoverWheelDeltaPx(event: MouseWheelEvent): Float {
+    val unit = if (event.scrollType == MouseWheelEvent.WHEEL_BLOCK_SCROLL) 320f else 64f
+    return event.preciseWheelRotation.toFloat() * unit
+}
+
+private val hoverWheelAttachedComponents =
+    Collections.newSetFromMap(IdentityHashMap<Component, Boolean>())
+
+private fun attachHoverWheelForwarding(
+    root: Component,
+    listener: MouseWheelListener,
+) {
+    fun walk(component: Component) {
+        if (hoverWheelAttachedComponents.add(component)) {
+            component.addMouseWheelListener(listener)
+        }
+        if (component is Container) {
+            component.components.forEach(::walk)
+        }
+    }
+    walk(root)
+}
+
+private class HoverRowDragSession {
+    var pressed = false
+    var dragging = false
+    var lastScreenX = 0
+    var accumulatedX = 0f
+    var hoverKey: String? = null
+    private var lastEventTime = -1L
+    private var lastEventX = Int.MIN_VALUE
+    private var lastEventId = -1
+
+    fun sameEvent(event: MouseEvent): Boolean {
+        return event.`when` == lastEventTime && event.xOnScreen == lastEventX && event.id == lastEventId
+    }
+
+    fun markEvent(event: MouseEvent) {
+        lastEventTime = event.`when`
+        lastEventX = event.xOnScreen
+        lastEventId = event.id
+    }
+
+    fun reset() {
+        pressed = false
+        dragging = false
+        accumulatedX = 0f
+        hoverKey = null
+        lastEventTime = -1L
+        lastEventX = Int.MIN_VALUE
+        lastEventId = -1
+    }
+}
+
+private val hoverDragAttachedComponents =
+    Collections.newSetFromMap(IdentityHashMap<Component, Boolean>())
+
+private fun attachHoverDragForwarding(
+    root: Component,
+    listener: MouseAdapter,
+) {
+    fun walk(component: Component) {
+        if (hoverDragAttachedComponents.add(component)) {
+            component.addMouseListener(listener)
+            component.addMouseMotionListener(listener)
+        }
+        if (component is Container) {
+            component.components.forEach(::walk)
+        }
+    }
+    walk(root)
+}
+
+private fun applyHoverPreviewDragVisibility(dialog: ComposeDialog, hidden: Boolean) {
+    runCatching {
+        val opacity = if (hidden) 0f else 1f
+        if (dialog.opacity != opacity) dialog.opacity = opacity
     }
 }
 

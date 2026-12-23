@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,8 +25,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -41,6 +47,7 @@ import com.finstream.designsystem.components.PosterItem
 import com.finstream.designsystem.components.PosterPlaybackIndicator
 import com.finstream.designsystem.components.RecentlyAddedBadgeOverlay
 import com.finstream.designsystem.components.Top10RankImage
+import com.finstream.designsystem.components.LazyRowMouseDragSession
 import com.finstream.designsystem.components.lazyRowMouseDragScroll
 import com.finstream.designsystem.theme.FinStreamColors
 import com.finstream.designsystem.theme.RowTitleStyle
@@ -53,8 +60,51 @@ internal val DesktopTop10PosterHeight = 174.dp
 private val DesktopTop10BadgeOverhang = 7.dp
 private const val RankDigitHeightFraction = 0.73f
 
+internal class DesktopRowScrollRegistry {
+    private val states = HashMap<String, LazyListState>()
+
+    fun bind(rowId: String, state: LazyListState) {
+        states[rowId] = state
+    }
+
+    fun unbind(rowId: String, state: LazyListState) {
+        if (states[rowId] === state) states.remove(rowId)
+    }
+
+    fun dragBy(rowId: String, deltaPx: Float) {
+        states[rowId]?.dispatchRawDelta(deltaPx)
+    }
+}
+
 @Composable
-fun DesktopBrowseRow(
+private fun ReportRowScrollState(
+    rowId: String,
+    listState: LazyListState,
+    rowScroll: DesktopRowScrollRegistry?,
+) {
+    if (rowScroll == null) return
+    DisposableEffect(rowId, listState, rowScroll) {
+        rowScroll.bind(rowId, listState)
+        onDispose { rowScroll.unbind(rowId, listState) }
+    }
+}
+
+private fun Modifier.clearRowDragOnPress(session: LazyRowMouseDragSession): Modifier =
+    pointerInput(session) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                session.draggedPastThreshold = false
+            }
+        }
+    }
+
+private fun LazyRowMouseDragSession.skipClickAfterDrag(action: () -> Unit) {
+    if (!draggedPastThreshold) action()
+}
+
+@Composable
+internal fun DesktopBrowseRow(
     title: String,
     items: List<PosterItem>,
     onItemClick: (PosterItem) -> Unit,
@@ -67,9 +117,12 @@ fun DesktopBrowseRow(
     hoverKeyPrefix: String = title,
     hoverItem: (PosterItem) -> MediaItem? = { null },
     continueWatching: Boolean = false,
+    rowScroll: DesktopRowScrollRegistry? = null,
 ) {
     if (items.isEmpty()) return
     val listState = rememberLazyListState()
+    val dragSession = remember { LazyRowMouseDragSession() }
+    ReportRowScrollState(hoverKeyPrefix, listState, rowScroll)
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = title,
@@ -81,13 +134,15 @@ fun DesktopBrowseRow(
             state = listState,
             contentPadding = PaddingValues(horizontal = DesktopBrowseInset),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.lazyRowMouseDragScroll(listState),
+            modifier = Modifier
+                .clearRowDragOnPress(dragSession)
+                .lazyRowMouseDragScroll(listState, dragSession = dragSession),
         ) {
             items(items, key = { it.id }) { item ->
                 DesktopHoverPoster(
                     item = item,
                     wideAspect = true,
-                    onClick = { onItemClick(item) },
+                    onClick = { dragSession.skipClickAfterDrag { onItemClick(item) } },
                     onPlay = { onItemPlayClick(item) },
                     recentlyAddedLabel = recentlyAddedLabel,
                     newEpisodeLabel = newEpisodeLabel,
@@ -100,7 +155,7 @@ fun DesktopBrowseRow(
                 item(key = "view_all") {
                     DesktopViewAllCard(
                         label = viewAllLabel,
-                        onClick = onViewAllClick,
+                        onClick = { dragSession.skipClickAfterDrag(onViewAllClick) },
                     )
                 }
             }
@@ -109,7 +164,7 @@ fun DesktopBrowseRow(
 }
 
 @Composable
-fun DesktopTop10Row(
+internal fun DesktopTop10Row(
     title: String,
     items: List<PosterItem>,
     onItemClick: (PosterItem) -> Unit,
@@ -117,9 +172,12 @@ fun DesktopTop10Row(
     recentlyAddedLabel: String? = null,
     hoverKeyPrefix: String = title,
     hoverItem: (PosterItem) -> MediaItem? = { null },
+    rowScroll: DesktopRowScrollRegistry? = null,
 ) {
     if (items.isEmpty()) return
     val listState = rememberLazyListState()
+    val dragSession = remember { LazyRowMouseDragSession() }
+    ReportRowScrollState(hoverKeyPrefix, listState, rowScroll)
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = title,
@@ -131,14 +189,16 @@ fun DesktopTop10Row(
             state = listState,
             contentPadding = PaddingValues(horizontal = DesktopBrowseInset),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.lazyRowMouseDragScroll(listState),
+            modifier = Modifier
+                .clearRowDragOnPress(dragSession)
+                .lazyRowMouseDragScroll(listState, dragSession = dragSession),
         ) {
             itemsIndexed(items.take(10), key = { _, item -> item.id }) { index, item ->
                 DesktopTop10Slot(
                     rank = index + 1,
                     item = item,
                     recentlyAddedLabel = recentlyAddedLabel,
-                    onClick = { onItemClick(item) },
+                    onClick = { dragSession.skipClickAfterDrag { onItemClick(item) } },
                     hoverKey = "$hoverKeyPrefix:${item.id}",
                     hoverMedia = hoverItem(item),
                 )
