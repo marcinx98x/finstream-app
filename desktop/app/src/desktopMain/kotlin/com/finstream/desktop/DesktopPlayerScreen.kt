@@ -114,12 +114,15 @@ fun DesktopPlayerScreen(
     var isPaused by remember { mutableStateOf(false) }
     var volumePercent by remember { mutableStateOf(100) }
     var muted by remember { mutableStateOf(false) }
+    var lastAudibleVolume by remember { mutableStateOf(100) }
     var autoplayNextEpisode by remember { mutableStateOf(true) }
     var defaultAudioLanguage by remember { mutableStateOf(DefaultAudioLanguage.POLISH) }
     var defaultSubtitlePreference by remember { mutableStateOf(DefaultSubtitlePreference.OFF) }
     var appliedTrackPreferences by remember { mutableStateOf(false) }
     val stopReported = remember { AtomicBoolean(false) }
     val isPausedState = rememberUpdatedState(isPaused)
+    val mutedState = rememberUpdatedState(muted)
+    val volumePercentState = rememberUpdatedState(volumePercent)
     val positionMsState = rememberUpdatedState(positionMs)
     val activeItemIdState = rememberUpdatedState(activeItemId)
     val mediaSourceIdState = rememberUpdatedState(mediaSourceId)
@@ -176,14 +179,26 @@ fun DesktopPlayerScreen(
         val next = percent.coerceIn(0, 100)
         volumePercent = next
         muted = next == 0
-        vlcController.setVolume(next)
+        if (next > 0) lastAudibleVolume = next
         vlcController.setMute(next == 0)
+        vlcController.setVolume(next)
         peekControls()
     }
 
     fun toggleMute() {
-        muted = !muted
-        vlcController.setMute(muted)
+        if (muted) {
+            val restore = volumePercent.takeIf { it > 0 } ?: lastAudibleVolume.coerceIn(1, 100)
+            volumePercent = restore
+            lastAudibleVolume = restore
+            muted = false
+            vlcController.setMute(false)
+            vlcController.setVolume(restore)
+        } else {
+            if (volumePercent > 0) lastAudibleVolume = volumePercent
+            muted = true
+            vlcController.setMute(true)
+            vlcController.setVolume(0)
+        }
         peekControls()
     }
 
@@ -583,7 +598,14 @@ fun DesktopPlayerScreen(
                     modifier = Modifier.fillMaxSize(),
                     onPositionMsChanged = { positionMs = it },
                     onDurationMsChanged = { duration -> if (duration > 0) durationMs = duration },
-                    onPlayingChanged = { playing -> isPaused = !playing },
+                    onPlayingChanged = { playing ->
+                        isPaused = !playing
+                        if (playing) {
+                            val silent = mutedState.value
+                            vlcController.setMute(silent)
+                            vlcController.setVolume(if (silent) 0 else volumePercentState.value.coerceAtLeast(1))
+                        }
+                    },
                     onEnded = {
                         if (autoplayNextEpisode) {
                             nextEpisode?.let { playNextNow() }

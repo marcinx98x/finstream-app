@@ -312,6 +312,7 @@ private fun DesktopHeroTrailerWindow(
     }
     LaunchedEffect(phase, muted) {
         if (phase == HeroTrailerPhase.Playing) {
+            vlcController.setMute(muted)
             vlcController.setVolume(if (muted) 0 else 80)
         }
     }
@@ -401,7 +402,9 @@ private fun DesktopHeroTrailerWindow(
             modifier = Modifier.fillMaxSize(),
             onPlayingChanged = { playing ->
                 if (playing) {
-                    vlcController.setVolume(if (mutedState.value) 0 else 80)
+                    val silent = mutedState.value
+                    vlcController.setMute(silent)
+                    vlcController.setVolume(if (silent) 0 else 80)
                     publish(HeroTrailerPhase.Playing)
                 }
             },

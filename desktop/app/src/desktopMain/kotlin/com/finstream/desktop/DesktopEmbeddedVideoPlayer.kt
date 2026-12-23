@@ -46,6 +46,12 @@ class VlcPlaybackController {
     private val startMs = AtomicLong(0L)
     private val startApplied = AtomicBoolean(false)
     private var onTracksChanged: ((List<VlcTrack>, List<VlcTrack>, Int?, Int?) -> Unit)? = null
+    @Volatile
+    private var desiredVolume = 100
+    @Volatile
+    private var desiredMuted = false
+    private val audioApplied = AtomicBoolean(false)
+    private val audioRetryRunning = AtomicBoolean(false)
 
     fun attach(
         player: MediaPlayer,
@@ -60,6 +66,7 @@ class VlcPlaybackController {
         startMs.set(startPositionMs.coerceAtLeast(0L))
         startApplied.set(false)
         this.onTracksChanged = onTracksChanged
+        applyAudio()
     }
 
     fun detach(player: MediaPlayer) {
@@ -145,19 +152,61 @@ class VlcPlaybackController {
     }
 
     fun setVolume(percent: Int) {
-        SwingUtilities.invokeLater {
-            runCatching {
-                mediaPlayer?.audio()?.setVolume(percent.coerceIn(0, 100))
-            }
-        }
+        val next = percent.coerceIn(0, 100)
+        if (next > 0) desiredVolume = next
+        desiredMuted = next == 0
+        applyAudio()
     }
 
     fun setMute(muted: Boolean) {
-        SwingUtilities.invokeLater {
-            runCatching {
-                mediaPlayer?.audio()?.setMute(muted)
-            }
+        desiredMuted = muted
+        if (!muted && desiredVolume <= 0) desiredVolume = 100
+        applyAudio()
+    }
+
+    fun applyAudio() {
+        audioApplied.set(false)
+        SwingUtilities.invokeLater { applyLatestAudio() }
+        scheduleAudioRetry()
+    }
+
+    fun syncAudio() {
+        if (audioApplied.get()) return
+        applyAudio()
+    }
+
+    private fun applyLatestAudio() {
+        val muted = desiredMuted
+        val volume = desiredVolume
+        val applied = runCatching {
+            val audio = mediaPlayer?.audio() ?: return@runCatching false
+            val target = if (muted) 0 else volume.coerceIn(1, 100)
+            audio.setMute(muted)
+            audio.setVolume(target) && audio.volume() == target
+        }.getOrDefault(false)
+        if (applied && muted == desiredMuted && volume == desiredVolume) {
+            audioApplied.set(true)
+        } else if (!applied) {
+            scheduleAudioRetry()
         }
+    }
+
+    private fun scheduleAudioRetry() {
+        if (!audioRetryRunning.compareAndSet(false, true)) return
+        Thread({
+            try {
+                repeat(40) {
+                    if (audioApplied.get() || mediaPlayer == null) return@Thread
+                    Thread.sleep(100)
+                    runCatching { SwingUtilities.invokeAndWait { applyLatestAudio() } }
+                }
+            } finally {
+                audioRetryRunning.set(false)
+                if (!audioApplied.get() && mediaPlayer != null) {
+                    scheduleAudioRetry()
+                }
+            }
+        }, "finstream-vlc-audio").apply { isDaemon = true }.start()
     }
 
     /**
@@ -337,6 +386,7 @@ fun DesktopEmbeddedVideoPlayer(
                     override fun playing(mediaPlayer: MediaPlayer) {
                         onPlayingChanged(true)
                         controller.applyStartPositionIfNeeded()
+                        controller.applyAudio()
                     }
 
                     override fun paused(mediaPlayer: MediaPlayer) {
@@ -358,6 +408,7 @@ fun DesktopEmbeddedVideoPlayer(
 
                     override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) {
                         onPositionMsChanged(newTime)
+                        controller.syncAudio()
                     }
 
                     override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) {

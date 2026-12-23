@@ -472,6 +472,7 @@ internal fun DesktopHoverCardLayer(
     }
     LaunchedEffect(showTrailer, muted) {
         if (showTrailer) {
+            vlcController.setMute(muted)
             vlcController.setVolume(if (muted) 0 else 80)
             wakeTrailerSurface()
         } else {
@@ -607,7 +608,9 @@ internal fun DesktopHoverCardLayer(
                 surfaceEpoch = videoSurfaceEpoch,
                 onPlayingChanged = { playing ->
                     if (playing) {
-                        vlcController.setVolume(if (mutedState.value) 0 else 80)
+                        val silent = mutedState.value
+                        vlcController.setMute(silent)
+                        vlcController.setVolume(if (silent) 0 else 80)
                     }
                 },
                 onEnded = { trailerFailed = true },
