@@ -1,6 +1,5 @@
 package com.finstream.desktop
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,8 +15,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -38,25 +35,18 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import com.finstream.designsystem.components.HeroBanner
-import com.finstream.designsystem.components.HeroBannerLayout
-import com.finstream.designsystem.components.HeroVariant
 import com.finstream.designsystem.components.HomeSkeleton
 import com.finstream.designsystem.components.PosterItem
-import com.finstream.designsystem.components.TileBadgeScale
 import com.finstream.designsystem.theme.FinStreamColors
 import com.finstream.shared.cache.BrowseSnapshotCache
 import com.finstream.shared.i18n.S
 import com.finstream.shared.i18n.Strings
 import com.finstream.shared.model.MediaItem
-import com.finstream.shared.model.buildContentMetadataParts
 import com.finstream.shared.model.isContinueWatchingRow
 import com.finstream.shared.model.isRecentlyAddedToLibrary
 import com.finstream.shared.model.isTop10Row
 import com.finstream.shared.model.partialPlaybackProgress
-import com.finstream.shared.model.resolveTileFocusBadges
 import com.finstream.shared.model.resumePlaybackTicks
-import com.finstream.shared.model.shouldShowResume
 import com.finstream.shared.model.showsNewEpisodeBadge
 import com.finstream.shared.presentation.BrowseController
 import com.finstream.shared.presentation.BrowseSection
@@ -181,6 +171,11 @@ fun DesktopBrowseScreen(
                             newEpisodeSeriesIds = newEpisodeSeriesIds,
                             libraryRepository = libraryRepository,
                             heroHeight = heroHeight,
+                            hostWindow = hostWindow,
+                            trailerAllowed = hoverEnabled &&
+                                browseScrollState.value == 0 &&
+                                hoverController.visible == null,
+                            onBrowseWheel = { deltaPx -> browseScrollState.dispatchRawDelta(deltaPx) },
                             onPlayClick = onPlayClick,
                             onInfoClick = onItemClick,
                         )
@@ -369,64 +364,4 @@ private fun desktopHeroHeight(viewportHeight: Dp): Dp {
     val peek = 112.dp
     val maxHeight = (viewportHeight - peek).coerceAtLeast(minHeight)
     return (viewportHeight * 0.68f).coerceIn(minHeight, maxHeight)
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun DesktopHeroCarousel(
-    items: List<MediaItem>,
-    newEpisodeSeriesIds: Set<String>,
-    libraryRepository: LibraryRepository,
-    heroHeight: Dp,
-    onPlayClick: (String, Long) -> Unit,
-    onInfoClick: (String) -> Unit,
-) {
-    val pagerState = rememberPagerState(pageCount = { items.size })
-
-    HorizontalPager(
-        state = pagerState,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(heroHeight)
-            .padding(horizontal = DesktopBrowseInset),
-    ) { page ->
-        val hero = items[page]
-        val badges = resolveTileFocusBadges(
-            item = hero,
-            newEpisodeSeriesIds = newEpisodeSeriesIds,
-            showNewEpisodeBadge = true,
-            top10RankLabel = null,
-            labelFor = Strings::tileFocusBadgeLabel,
-            newContentLabels = Strings.compactTileRibbonLabels(),
-        )
-        HeroBanner(
-            title = hero.name,
-            overview = hero.overview,
-            backdropUrl = libraryRepository.backdropUrl(hero),
-            logoUrl = libraryRepository.logoUrl(hero),
-            variant = HeroVariant.Tv,
-            layout = HeroBannerLayout.FullBleedOverlay,
-            useHeroPillButtons = true,
-            emphasizePlayButton = true,
-            focusBadges = badges,
-            focusBadgeScale = TileBadgeScale.Tv,
-            heroHeightOverride = heroHeight,
-            cornerRadiusOverride = 12.dp,
-            contentPaddingStartOverride = 36.dp,
-            synopsisMaxWidthOverride = 520.dp,
-            metadataParts = buildContentMetadataParts(
-                item = hero,
-                seriesSeasonCount = hero.childCount,
-            ),
-            onPlayClick = { onPlayClick(hero.id, hero.resumePlaybackTicks()) },
-            onInfoClick = { onInfoClick(hero.id) },
-            playLabel = if (hero.shouldShowResume()) {
-                S(Strings.StringKey.RESUME)
-            } else {
-                S(Strings.StringKey.PLAY)
-            },
-            infoLabel = S(Strings.StringKey.MORE_INFO),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
 }

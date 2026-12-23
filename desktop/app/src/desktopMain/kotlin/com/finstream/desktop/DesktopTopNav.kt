@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,10 +68,17 @@ fun DesktopTopNav(
     onOpenSettings: () -> Unit,
     onSignOut: () -> Unit,
     overlay: Boolean = false,
+    onMenuOpenChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val barInteraction = remember { MutableInteractionSource() }
+    LaunchedEffect(menuOpen) {
+        onMenuOpenChange(menuOpen)
+    }
+    LaunchedEffect(selectedTab) {
+        menuOpen = false
+    }
 
     Box(modifier = modifier.fillMaxWidth().zIndex(10f)) {
         Row(

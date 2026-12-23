@@ -345,6 +345,8 @@ private fun DesktopMainShell(
     onPlayClick: (String, Long) -> Unit,
     onViewAllCatalog: (CatalogType) -> Unit,
 ) {
+    var profileMenuOpen by remember { mutableStateOf(false) }
+    val overlaysClear = hoverEnabled && !profileMenuOpen
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -386,7 +388,7 @@ private fun DesktopMainShell(
                 DesktopTab.MyList -> DesktopBrowseScreen(
                     section = BrowseSection.MyList,
                     myListGrid = true,
-                    hoverEnabled = hoverEnabled,
+                    hoverEnabled = overlaysClear,
                     hostWindow = hostWindow,
                     onItemClick = onItemClick,
                     onPlayClick = onPlayClick,
@@ -396,7 +398,7 @@ private fun DesktopMainShell(
                     val section = selectedTab.toBrowseSection() ?: BrowseSection.Home
                     DesktopBrowseScreen(
                         section = section,
-                        hoverEnabled = hoverEnabled,
+                        hoverEnabled = overlaysClear,
                         hostWindow = hostWindow,
                         onItemClick = onItemClick,
                         onPlayClick = onPlayClick,
@@ -416,6 +418,7 @@ private fun DesktopMainShell(
             onManageProfiles = onManageProfiles,
             onOpenSettings = onOpenSettings,
             onSignOut = onSignOut,
+            onMenuOpenChange = { profileMenuOpen = it },
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }

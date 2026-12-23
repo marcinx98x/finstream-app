@@ -41,6 +41,8 @@ data class VlcTrack(
 class VlcPlaybackController {
     @Volatile
     private var mediaPlayer: MediaPlayer? = null
+    private var sourceVideoWidth = 0
+    private var sourceVideoHeight = 0
     private val startMs = AtomicLong(0L)
     private val startApplied = AtomicBoolean(false)
     private var onTracksChanged: ((List<VlcTrack>, List<VlcTrack>, Int?, Int?) -> Unit)? = null
@@ -50,6 +52,10 @@ class VlcPlaybackController {
         startPositionMs: Long,
         onTracksChanged: (List<VlcTrack>, List<VlcTrack>, Int?, Int?) -> Unit,
     ) {
+        if (mediaPlayer !== player) {
+            sourceVideoWidth = 0
+            sourceVideoHeight = 0
+        }
         mediaPlayer = player
         startMs.set(startPositionMs.coerceAtLeast(0L))
         startApplied.set(false)
@@ -60,6 +66,8 @@ class VlcPlaybackController {
         if (mediaPlayer === player) {
             mediaPlayer = null
             onTracksChanged = null
+            sourceVideoWidth = 0
+            sourceVideoHeight = 0
         }
     }
 
@@ -150,6 +158,33 @@ class VlcPlaybackController {
                 mediaPlayer?.audio()?.setMute(muted)
             }
         }
+    }
+
+    /**
+     * Crop the decoded frame so it covers [surfaceWidth] x [surfaceHeight],
+     * matching RESIZE_MODE_ZOOM used by the TV hero trailer.
+     * Returns false while the video size is still unknown.
+     */
+    fun fillSurface(surfaceWidth: Int, surfaceHeight: Int): Boolean {
+        val player = mediaPlayer ?: return false
+        val video = runCatching { player.video().videoDimension() }.getOrNull() ?: return false
+        if (video.width <= 0 || video.height <= 0) return false
+        sourceVideoWidth = video.width
+        sourceVideoHeight = video.height
+        if (surfaceWidth <= 0 || surfaceHeight <= 0) return false
+        val surfaceAspect = surfaceWidth.toFloat() / surfaceHeight.toFloat()
+        val videoAspect = video.width.toFloat() / video.height.toFloat()
+        val geometry = if (kotlin.math.abs(surfaceAspect - videoAspect) > 0.01f) {
+            "$surfaceWidth:$surfaceHeight"
+        } else {
+            null
+        }
+        SwingUtilities.invokeLater {
+            runCatching {
+                mediaPlayer?.video()?.setCropGeometry(geometry)
+            }
+        }
+        return true
     }
 
     fun stop() {
@@ -259,7 +294,6 @@ fun DesktopEmbeddedVideoPlayer(
     val onMousePressState = rememberUpdatedState(onMousePress)
     val onMouseDragScreenState = rememberUpdatedState(onMouseDragScreen)
     val onMouseReleaseState = rememberUpdatedState(onMouseRelease)
-
     if (!vlcAvailable) {
         LaunchedEffect(streamUrl) {
             onPlaybackError(DesktopPlaybackFailure.VlcMissing, null)
